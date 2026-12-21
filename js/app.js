@@ -24,13 +24,14 @@
     return `<span class="badge ${cls}">${E(e.label)}</span>`;
   }
   function badgeVenc(r) {
-    if (r.etapa === 'PAGADO') return `<span class="badge b-ok">Pagado ${U.fmtDate(r.pago?.fecha)}</span>`;
+    if (r.etapa === 'PAGADO') return `<span class="badge b-ok">Pagado${r.pago?.fecha ? ' ' + U.fmtDate(r.pago.fecha) : ''}</span>`;
     const d = U.diffDays(L.today(), r.fechaVencimiento);
     if (d < 0) return `<span class="badge b-crit">Vencido hace ${-d} d</span>`;
     if (d === 0) return `<span class="badge b-crit">Vence hoy</span>`;
     if (d <= cfg().diasAvisoVencimiento) return `<span class="badge ${d <= 1 ? 'b-crit' : 'b-high'}">Vence en ${d} d</span>`;
     return `<span class="badge b-gray">Vence en ${d} d</span>`;
   }
+  const fileAttr = (a) => (a.ruta ? `data-ruta="${E(a.ruta)}"` : `data-key="${E(a.key)}"`);
   const short = (s, n = 28) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
   function toast(msg, ms = 3800) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
   ui.toast = toast;
@@ -79,7 +80,7 @@
     $('#foot').innerHTML = `Usuario: <b>${E(cfg().usuario)}</b><br>Hoy: <b>${U.fmtDate(L.today())}</b>${cfg().fechaReferencia ? ' (simulada)' : ''}<br>UIT: <b>${U.money(cfg().uit, 0)}</b>`;
     const v = VIEWS.find((x) => x.id === ui.view);
     $('#title').textContent = v.label;
-    $('#chips').innerHTML = (S.store.mode === 'supabase' ? '<span class="chip cloud">● Supabase conectado</span>' : '<span class="chip">Guardado local (este navegador)</span>') + (S.state.demo ? ' <span class="chip demo">Datos simulados de demostración</span>' : '');
+    $('#chips').innerHTML = (S.store.mode === 'supabase' ? '<span class="chip cloud">● Supabase conectado</span>' : '<span class="chip">Guardado local (este navegador)</span>') + (S.state.demo ? ' <span class="chip demo">Datos simulados de demostración</span>' : ' <span class="chip">Datos reales</span>');
   }
   function render() {
     renderShell();
@@ -121,7 +122,7 @@
         <div class="alerts">${alerts.length ? alerts.map(alertHtml).join('') : '<div class="callout ok"><b>Todo al día</b>No hay alertas pendientes.</div>'}</div></div>
       <div class="stack">
         <div class="card"><h2>🧭 Trámites en curso</h2>
-          <table class="t"><tbody>${pend.map((r) => { const o = L.orden(r.ordenId); const id = L.identificador(r); return `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td><b>${E(id.valor)}</b><div class="small muted">${E(short(o.proveedor, 30))} · ${U.perLabel(r.periodo)}</div></td><td>${badgeEtapa(r)}<div class="small muted" style="margin-top:3px">${E(L.ETAPAS[r.etapa].area)}</div></td><td class="num">${U.money(r.monto)}<div style="margin-top:3px">${badgeVenc(r)}</div></td></tr>`; }).join('') || '<tr><td class="muted">Sin trámites pendientes</td></tr>'}</tbody></table>
+          <table class="t compact"><tbody>${pend.map((r) => { const o = L.orden(r.ordenId); const id = L.identificador(r); return `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td><b>${E(id.valor)}</b><div class="small muted">${E(short(o.proveedor, 30))} · ${U.perLabel(r.periodo)}</div></td><td>${badgeEtapa(r)}<div class="small muted" style="margin-top:3px">${E(L.ETAPAS[r.etapa].area)}</div></td><td class="num">${U.money(r.monto)}<div style="margin-top:3px">${badgeVenc(r)}</div></td></tr>`; }).join('') || '<tr><td class="muted">Sin trámites pendientes</td></tr>'}</tbody></table>
         </div>
         <div class="card"><h2>📥 Próximos recibos a descargar</h2>
           <table class="t"><tbody>${proximos.map(({ o, nx }) => { const d = U.diffDays(today, nx.fecha); return `<tr><td><b>${E(short(o.proveedor, 30))}</b><div class="small muted">${U.perLabel(nx.periodo)} · ${E(nx.fuente)}</div></td><td class="num">${U.fmtDate(nx.fecha)}<div>${d <= 0 ? `<span class="badge b-high">${d === 0 ? 'Hoy' : `Disponible hace ${-d} d`}</span>` : `<span class="badge b-gray">en ${d} d</span>`}</div></td><td><button class="btn sm" data-act="upload" data-orden="${o.id}">Subir</button></td></tr>`; }).join('')}</tbody></table>
@@ -162,8 +163,8 @@
   /* ---------- Recibos ---------- */
   function viewRecibos() {
     const f = ui.filtros; const q = f.q.toLowerCase();
-    let rs = S.state.recibos.filter((r) => (!f.orden || r.ordenId === f.orden) && (!f.etapa || r.etapa === f.etapa || (f.etapa === 'PEND' && r.etapa !== 'PAGADO')));
-    if (q) rs = rs.filter((r) => { const o = L.orden(r.ordenId); return (r.numero + ' ' + o.numero + ' ' + o.proveedor).toLowerCase().includes(q); });
+    let rs = S.state.recibos.filter((r) => (!f.orden || L.cargos(r).some((c) => c.ordenId === f.orden)) && (!f.etapa || r.etapa === f.etapa || (f.etapa === 'PEND' && r.etapa !== 'PAGADO')));
+    if (q) rs = rs.filter((r) => { const o = L.orden(r.ordenId); return (r.numero + ' ' + o.numero + ' ' + L.numerosOrden(r) + ' ' + o.proveedor).toLowerCase().includes(q); });
     rs.sort((a, b) => b.periodo.localeCompare(a.periodo) || a.numero.localeCompare(b.numero));
     return `<div class="card" style="margin-bottom:16px"><div class="dropzone" id="dz"><div class="big">📄</div><b>Arrastra aquí el PDF del recibo</b> o haz clic para seleccionarlo<div class="small muted" style="margin-top:4px">Se leen automáticamente N° de recibo, suministro, mes facturado, fechas de emisión y vencimiento, monto y próxima facturación. Luego se genera la conformidad.</div></div>
       <div class="row" style="margin-top:10px;justify-content:center"><button class="btn sm" data-act="upload-manual">Registrar recibo sin PDF</button></div></div>
@@ -173,7 +174,7 @@
       <select data-filter="etapa" style="padding:7px;border:1px solid #cdd6d0;border-radius:7px"><option value="">Todas las etapas</option><option value="PEND" ${f.etapa === 'PEND' ? 'selected' : ''}>Pendientes de pago</option>${Object.entries(L.ETAPAS).map(([k, v]) => `<option value="${k}" ${f.etapa === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
       <span class="muted small">${rs.length} recibo(s)</span></div>
       <div class="table-wrap"><table class="t"><thead><tr><th>Recibo</th><th>Orden</th><th>Proveedor</th><th>Periodo</th><th>Emisión</th><th>Vencimiento</th><th class="right">Monto</th><th>Etapa</th><th>PDF</th></tr></thead><tbody>
-      ${rs.map((r) => { const o = L.orden(r.ordenId); return `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td class="mono"><b>${E(r.numero)}</b></td><td>${E(o.numero)}</td><td>${E(short(o.proveedor, 34))}</td><td>${U.perLabel(r.periodo)}</td><td>${U.fmtDate(r.fechaEmision)}</td><td>${U.fmtDate(r.fechaVencimiento)}<div>${r.etapa !== 'PAGADO' ? badgeVenc(r) : ''}</div></td><td class="num">${U.money(r.monto)}</td><td>${badgeEtapa(r)}</td><td>${r.archivo ? '📎' : '<span class="muted small">—</span>'}</td></tr>`; }).join('')}
+      ${rs.map((r) => { const o = L.orden(r.ordenId); return `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td class="mono"><b>${E(r.numero)}</b></td><td>${E(L.numerosOrden(r))}</td><td>${E(short(o.proveedor, 34))}</td><td>${U.perLabel(r.periodo)}</td><td>${U.fmtDate(r.fechaEmision)}</td><td>${U.fmtDate(r.fechaVencimiento)}<div>${r.etapa !== 'PAGADO' ? badgeVenc(r) : ''}</div></td><td class="num">${U.money(r.monto)}</td><td>${badgeEtapa(r)}</td><td>${r.archivo ? '📎' : '<span class="muted small">—</span>'}</td></tr>`; }).join('')}
       </tbody></table></div></div>`;
   }
   function mountDropzone(dz) {
@@ -205,6 +206,7 @@
       try { campos = (await S.pdf.leerRecibo(file)).campos; aviso = Object.keys(campos).length >= 4 ? `<div class="callout ok"><b>Datos leídos del PDF</b>Los campos en verde se extrajeron automáticamente. Revísalos antes de guardar.</div>` : `<div class="callout high"><b>No se reconoció todo el formato</b>Completa los campos faltantes a mano.</div>`; }
       catch (e) { aviso = `<div class="callout high"><b>No se pudo leer el PDF automáticamente</b>${E(e.message)}. Completa los datos a mano; el PDF igual se adjuntará.</div>`; }
     }
+    if (campos.deudaAnterior) aviso += `<div class="callout crit"><b>El recibo trae una deuda anterior de ${U.money(campos.deudaAnterior)}</b>Se registra solo el monto de este mes. Verifica si el recibo anterior ya se pagó.</div>`;
     // emparejar con la orden
     const vig = S.state.ordenes.filter((o) => o.estado !== 'CERRADA');
     let o = vig.find((x) => x.id === ordenId) || (campos.suministro && vig.find((x) => normSum(x.suministro) === normSum(campos.suministro))) || (campos.ruc && vig.find((x) => x.ruc === campos.ruc));
@@ -231,7 +233,7 @@
       if (!oo) return;
       const saldo = L.saldo(oo); const term = L.terminoActual(oo); const prob = [];
       if (monto > saldo) prob.push(`El saldo disponible (${U.money(saldo)}) <b style="display:inline">no cubre</b> el monto (faltan ${U.money(monto - saldo)}). Quedará como "Requiere gestión": monto adicional (PBS), ampliación o nueva orden.`);
-      if (fe && fe > term) prob.push(`La orden venció el ${U.fmtDate(term)}. Requiere ampliación con documento o nueva orden.`);
+      if (fe && (campos.consumoHasta || fe) > term) prob.push(`La orden venció el ${U.fmtDate(term)}. Requiere ampliación con documento o nueva orden.`);
       const firmas = monto > cfg().uit ? `Ejecutivo de Logística <b style="display:inline">y</b> Gerente de Administración (monto &gt; 1 UIT = ${U.money(cfg().uit)})` : `Ejecutivo de Logística (monto ≤ 1 UIT)`;
       const dv = form.elements.fechaVencimiento.value ? U.diffDays(L.today(), form.elements.fechaVencimiento.value) : null;
       $('#evalbox').innerHTML = (prob.length ? `<div class="callout crit"><b>No se puede generar la conformidad todavía</b>${prob.join('<br>')}</div>` : `<div class="callout ok"><b>✔ El saldo cubre el recibo</b>Saldo actual ${U.money(saldo)} → después ${U.money(saldo - monto)}. Se generará la conformidad automáticamente.<br>Firma: ${firmas}.</div>`) + (dv != null && dv <= cfg().diasAvisoVencimiento ? `<div class="callout high" style="margin-top:8px"><b>Atención</b>El recibo vence en ${dv} día(s): prioriza este trámite.</div>` : '');
@@ -241,6 +243,7 @@
       const v = {}; for (const f of fields) { const el = form.elements[f.name]; v[f.name] = el.value.trim(); if (f.required && !v[f.name]) { el.focus(); toast('Completa: ' + f.label); return; } }
       if (S.state.recibos.some((r) => r.numero.toUpperCase() === v.numero.toUpperCase())) { toast('Ya existe un recibo con ese número.'); return; }
       const r = { id: U.uid('r'), ordenId: v.ordenId, numero: v.numero.toUpperCase(), periodo: v.periodo, fechaEmision: v.fechaEmision, fechaVencimiento: v.fechaVencimiento, monto: U.round2(+v.monto), consumo: v.consumo ? +v.consumo : null, unidadConsumo: L.orden(v.ordenId).unidad, archivo: null, historial: [] };
+      if (campos.consumoHasta) r.consumoHasta = campos.consumoHasta;
       if (campos.proxFacturacion) r.proxFacturacion = { ...campos.proxFacturacion, fechaFacturacion: v.proxFact || campos.proxFacturacion.fechaFacturacion };
       else if (v.proxFact) r.proxFacturacion = { mes: U.periodoOf(v.proxFact), fechaFacturacion: v.proxFact };
       if (file) { try { r.archivo = await S.store.putFile(file); } catch (e) { toast('No se pudo guardar el PDF: ' + e.message); } }
@@ -272,14 +275,16 @@
     const o = L.orden(r.ordenId); const id = L.identificador(r); const g = L.requiereGerente(r.monto);
     const acts = L.acciones(r);
     const dv = U.diffDays(L.today(), r.fechaVencimiento);
-    const conf = r.conformidad && r.etapa !== 'BLOQUEADO';
+    const conf = r.conformidad && r.etapa !== 'BLOQUEADO'; const cargos = L.cargos(r); const exc = !!r.cargos;
     return `<div class="drawer-hd"><div style="flex:1"><div class="small muted">${id.tipo === 'Orden' ? 'Trámite identificado por N° de orden' : 'Trámite identificado por N° de recibo (desde Contabilidad)'}</div><h2>${E(id.valor)} <span class="muted" style="font-weight:400;font-size:14px">· recibo ${E(r.numero)}</span></h2></div>${badgeEtapa(r)} <button class="x" data-act="close-drawer">×</button></div>
     <div class="drawer-bd">
       <div class="card">${stepper(r)}
         ${r.etapa === 'BLOQUEADO' ? `<div class="callout crit"><b>No se puede elaborar la conformidad</b>${(r.motivos || []).map((m) => E(m.texto)).join('<br>')}<br><br>Opciones: registrar un <b style="display:inline">monto adicional (PBS)</b>, una <b style="display:inline">ampliación con documento</b> si la orden venció, o asignar el recibo a una <b style="display:inline">nueva orden</b>. Revisa la recomendación en la orden.</div>` : ''}
         ${r.etapa === 'OBSERVADO' ? `<div class="callout high"><b>Observación de Recepción</b>${E(r.observacion || '')}</div>` : ''}
         ${r.etapa === 'EN_FIRMA' ? `<div class="callout info"><b>Firmas requeridas (${g ? 'monto > 1 UIT' : 'monto ≤ 1 UIT'})</b>Ejecutivo de Logística: ${r.firmas?.ejecutivo ? '✔ ' + U.fmtDate(r.firmas.ejecutivo) : '⏳ pendiente'}${g ? `<br>Gerente de Administración: ${r.firmas?.gerente && r.firmas.gerente !== 'NA' ? '✔ ' + U.fmtDate(r.firmas.gerente) : '⏳ pendiente'}` : ''}</div>` : ''}
-        <div class="row" style="margin-top:12px">${acts.map((a) => `<button class="btn ${a.primary ? 'primary' : a.danger ? 'danger' : ''}" data-act="rec-act" data-id="${r.id}" data-a="${a.id}">${E(a.label)}</button>`).join('')}
+        ${r.porConfirmar ? `<div class="callout high"><b>Confirma la etapa actual</b>El recibo se importó de tus carpetas. Usa "Actualizar etapa" para indicar si ya se firmó, se envió o se pagó.</div>` : ''}
+        ${r.cargoNota ? `<div class="callout info"><b>Pago con otra orden</b>${E(r.cargoNota)}</div>` : ''}
+        <div class="row" style="margin-top:12px">${r.etapa !== 'BLOQUEADO' ? `<button class="btn ${r.porConfirmar ? 'primary' : ''}" data-act="rec-etapa" data-id="${r.id}">Actualizar etapa</button>` : ''}${acts.map((a) => `<button class="btn ${a.primary ? 'primary' : a.danger ? 'danger' : ''}" data-act="rec-act" data-id="${r.id}" data-a="${a.id}">${E(a.label)}</button>`).join('')}
           ${['EN_FIRMA', 'FIRMADA', 'OBSERVADO'].includes(r.etapa) ? `<button class="btn" data-act="rec-mail" data-id="${r.id}">✉ Preparar correo</button>` : ''}</div>
       </div>
       <div class="grid g2">
@@ -292,14 +297,15 @@
         </dl></div>
         <div class="card"><h2>Orden de servicio</h2><dl class="kv">
           <dt>Orden</dt><dd><a href="#" data-act="open-orden" data-id="${o.id}">${E(o.numero)}</a></dd><dt>Proveedor</dt><dd>${E(o.proveedor)}</dd>
-          <dt>Suministro</dt><dd>${E(o.suministro)}</dd><dt>Vigencia</dt><dd>${U.fmtDate(o.inicio)} – ${U.fmtDate(L.terminoActual(o))}</dd>
+          <dt>Suministro</dt><dd>${E(L.suministroDe(r))}</dd><dt>Vigencia</dt><dd>${U.fmtDate(o.inicio)} – ${U.fmtDate(L.terminoActual(o))}</dd>
           <dt>Saldo actual</dt><dd>${U.money(L.saldo(o))}</dd>
+          ${exc ? `<dt>Se paga con</dt><dd>${cargos.map((c) => { const x = L.orden(c.ordenId); return `<a href="#" data-act="open-orden" data-id="${c.ordenId}">${E(x ? x.numero : '—')}</a>: ${U.money(c.monto)}`; }).join('<br>')}</dd>` : ''}
         </dl></div>
       </div>
       <div class="card"><h2>📂 Expediente: los 3 documentos</h2><div class="docs">
-        <div class="doc"><div class="dt">1. Recibo del servicio</div>${r.archivo ? `<div class="muted">📎 ${E(r.archivo.nombre)}</div><button class="btn sm" data-act="file-open" data-key="${r.archivo.key}">Ver PDF</button>` : '<div class="muted">Registrado sin PDF</div>'}<button class="btn sm" data-act="rec-attach" data-id="${r.id}">${r.archivo ? 'Reemplazar' : 'Adjuntar'} PDF</button></div>
-        <div class="doc"><div class="dt">2. Conformidad</div>${conf ? `<div class="muted">Generada ${U.fmtDate(r.conformidad.fecha)} · ${r.firmas && r.firmas.ejecutivo ? 'firmada' : 'sin firmar'}</div><button class="btn sm primary" data-act="conf-view" data-id="${r.id}">Ver / imprimir</button>` : '<div class="muted">Pendiente — se genera cuando el saldo cubre y la orden está vigente</div>'}${r.conformidadFirmada ? `<button class="btn sm" data-act="file-open" data-key="${r.conformidadFirmada.key}">Ver firmada</button>` : conf ? `<button class="btn sm" data-act="conf-attach" data-id="${r.id}">Adjuntar firmada</button>` : ''}</div>
-        <div class="doc"><div class="dt">3. Orden de servicio</div><div class="muted">${E(o.numero)} · PBS ${E(o.pbs)}</div>${o.archivo ? `<button class="btn sm" data-act="file-open" data-key="${o.archivo.key}">Ver PDF</button>` : `<button class="btn sm" data-act="orden-attach" data-id="${o.id}">Adjuntar PDF</button>`}</div>
+        <div class="doc"><div class="dt">1. Recibo del servicio</div>${r.archivo ? `<div class="muted">📎 ${E(r.archivo.nombre)}</div><button class="btn sm" data-act="file-open" ${fileAttr(r.archivo)}>Ver PDF</button>` : '<div class="muted">Registrado sin PDF</div>'}<button class="btn sm" data-act="rec-attach" data-id="${r.id}">${r.archivo ? 'Reemplazar' : 'Adjuntar'} PDF</button></div>
+        <div class="doc"><div class="dt">2. Conformidad</div>${conf ? `<div class="muted">Generada ${U.fmtDate(r.conformidad.fecha)} · ${r.firmas && r.firmas.ejecutivo ? 'firmada' : 'sin firmar'}</div>${cargos.map((c) => `<button class="btn sm primary" data-act="conf-view" data-id="${r.id}" data-orden="${c.ordenId}">Ver / imprimir${cargos.length > 1 ? ' ' + E(L.orden(c.ordenId)?.numero || '') : ''}</button>`).join('')}` : '<div class="muted">Pendiente — se genera cuando el saldo cubre y la orden está vigente</div>'}${r.conformidadFirmada ? `<button class="btn sm" data-act="file-open" ${fileAttr(r.conformidadFirmada)}>Ver firmada</button>` : conf ? `<button class="btn sm" data-act="conf-attach" data-id="${r.id}">Adjuntar firmada</button>` : ''}</div>
+        <div class="doc"><div class="dt">3. Orden de servicio</div><div class="muted">${E(o.numero)} · PBS ${E(o.pbs)}</div>${o.archivo ? `<button class="btn sm" data-act="file-open" ${fileAttr(o.archivo)}>Ver PDF</button>` : `<button class="btn sm" data-act="orden-attach" data-id="${o.id}">Adjuntar PDF</button>`}</div>
       </div></div>
       <div class="card"><h2>Historial</h2><ul class="timeline">${(r.historial || []).slice().reverse().map((h) => `<li class="${L.ETAPAS[h.etapa]?.bad ? 'bad' : ''}"><b>${U.fmtDate(h.fecha)}</b> · ${E(L.ETAPAS[h.etapa]?.label || h.etapa)} <span class="muted">— ${E(h.usuario)}</span><div class="muted">${E(h.nota)}</div></li>`).join('')}</ul>
         <div class="row" style="margin-top:12px"><button class="btn sm" data-act="rec-undo" data-id="${r.id}">↶ Deshacer último paso</button><button class="btn sm ghost" style="color:var(--crit)" data-act="rec-delete" data-id="${r.id}">Eliminar recibo</button></div></div>
@@ -332,13 +338,13 @@
       </div>
       ${o.estado !== 'CERRADA' ? recomendacionHtml(o, rec) : ''}
       <div class="card"><h2>Recibos de la orden <span class="muted small">${rs.length}</span></h2><div class="table-wrap"><table class="t"><thead><tr><th>#</th><th>Periodo</th><th>Recibo</th><th>Vence</th><th class="right">Monto</th><th>Etapa</th></tr></thead><tbody>
-        ${rs.map((r, i) => `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td>${i + 1}</td><td>${U.perLabel(r.periodo)}</td><td class="mono">${E(r.numero)}</td><td>${U.fmtDate(r.fechaVencimiento)}</td><td class="num">${U.money(r.monto)}</td><td>${badgeEtapa(r)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aún no hay recibos</td></tr>'}
+        ${rs.map((r, i) => `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td>${i + 1}</td><td>${U.perLabel(r.periodo)}</td><td class="mono">${E(r.numero)}</td><td>${U.fmtDate(r.fechaVencimiento)}</td><td class="num">${U.money(L.cargoEn(r, o.id))}${L.cargoEn(r, o.id) !== r.monto ? `<div class="small muted">de ${U.money(r.monto)}</div>` : ''}</td><td>${badgeEtapa(r)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aún no hay recibos</td></tr>'}
       </tbody></table></div></div>
       ${(o.adicionales.length || o.ampliaciones.length) ? `<div class="card"><h2>Gestiones registradas</h2><ul class="timeline">
         ${o.adicionales.map((a) => `<li><b>${U.fmtDate(a.fecha)}</b> · Monto adicional ${U.money(+a.monto)} (PBS ${E(a.pbs)})<div class="muted">${E(a.alcance || '')} ${E(a.nota || '')}</div></li>`).join('')}
         ${o.ampliaciones.map((a) => `<li><b>${U.fmtDate(a.fecha)}</b> · Ampliación hasta ${U.fmtDate(a.nuevaFechaTermino)}${+a.monto ? ' + ' + U.money(+a.monto) : ''} (doc. ${E(a.documento)})<div class="muted">${E(a.nota || '')}</div></li>`).join('')}
       </ul></div>` : ''}
-      <div class="card"><h2>Datos</h2><dl class="kv"><dt>Suministro / cuenta</dt><dd>${E(o.suministro)}</dd><dt>Tipo</dt><dd>${E(o.tipo)}</dd><dt>Sede</dt><dd>${E(o.sede || '—')}</dd><dt>Emitida</dt><dd>${U.fmtDate(o.fecha)}</dd><dt>Cantidad × unitario</dt><dd>${o.cantidad} × ${U.money(o.unitario)}</dd><dt>Forma de pago</dt><dd>${E(o.formaPago || '—')}</dd><dt>PDF</dt><dd>${o.archivo ? `<a href="#" data-act="file-open" data-key="${o.archivo.key}">${E(o.archivo.nombre)}</a>` : `<a href="#" data-act="orden-attach" data-id="${o.id}">Adjuntar</a>`}</dd></dl>
+      <div class="card"><h2>Datos</h2><dl class="kv"><dt>Suministro / cuenta</dt><dd>${E(o.suministro)}</dd><dt>Tipo</dt><dd>${E(o.tipo)}</dd><dt>Sede</dt><dd>${E(o.sede || '—')}</dd><dt>Emitida</dt><dd>${U.fmtDate(o.fecha)}</dd><dt>Cantidad × unitario</dt><dd>${o.cantidad} × ${U.money(o.unitario)}</dd><dt>Forma de pago</dt><dd>${E(o.formaPago || '—')}</dd><dt>PDF</dt><dd>${o.archivo ? `<a href="#" data-act="file-open" ${fileAttr(o.archivo)}>${E(o.archivo.nombre)}</a>` : `<a href="#" data-act="orden-attach" data-id="${o.id}">Adjuntar</a>`}</dd></dl>
         <div class="row" style="margin-top:12px"><button class="btn sm ghost" style="color:var(--crit)" data-act="orden-delete" data-id="${o.id}">Eliminar orden</button></div></div>
     </div>`;
   }
@@ -495,11 +501,11 @@
     const rs = S.state.recibos.filter((r) => r.conformidad && r.etapa !== 'BLOQUEADO').sort((a, b) => b.conformidad.fecha.localeCompare(a.conformidad.fecha) || b.periodo.localeCompare(a.periodo)).slice(0, 60);
     return `<div class="callout info" style="margin-bottom:14px"><b>Generación automática</b>Al subir un recibo, si el saldo cubre el monto y la orden está vigente, el sistema arma la conformidad con todos los recibos de la orden (pagados y pendientes), el monto contratado, el facturado, el saldo restante y el avance. Firma: ≤ 1 UIT el Ejecutivo de Logística; &gt; 1 UIT también la Gerente de Administración.</div>
     <div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Generada</th><th>Orden</th><th>Recibo</th><th>Periodo</th><th class="right">Monto</th><th>Firmas</th><th>Etapa</th><th></th></tr></thead><tbody>
-    ${rs.map((r) => { const o = L.orden(r.ordenId); return `<tr><td>${U.fmtDate(r.conformidad.fecha)}</td><td><b>${E(o.numero)}</b></td><td class="mono">${E(r.numero)}</td><td>${U.perLabel(r.periodo)}</td><td class="num">${U.money(r.monto)}</td><td class="small">${L.requiereGerente(r.monto) ? 'Ejecutivo + Gerente' : 'Ejecutivo'}</td><td>${badgeEtapa(r)}</td><td><button class="btn sm" data-act="conf-view" data-id="${r.id}">Ver / imprimir</button></td></tr>`; }).join('')}
+    ${rs.flatMap((r) => L.cargos(r).map((c) => ({ r, c }))).map(({ r, c }) => { const o = L.orden(c.ordenId); return `<tr><td>${U.fmtDate(r.conformidad.fecha)}</td><td><b>${E(o.numero)}</b></td><td class="mono">${E(r.numero)}</td><td>${U.perLabel(r.periodo)}</td><td class="num">${U.money(c.monto)}</td><td class="small">${L.requiereGerente(r.monto) ? 'Ejecutivo + Gerente' : 'Ejecutivo'}</td><td>${badgeEtapa(r)}</td><td><button class="btn sm" data-act="conf-view" data-id="${r.id}" data-orden="${c.ordenId}">Ver / imprimir</button></td></tr>`; }).join('')}
     </tbody></table></div></div>`;
   }
-  function confDoc(r) {
-    const d = L.conformidad(r); const o = d.o;
+  function confDoc(r, oid) {
+    const d = L.conformidad(r, oid); const o = d.o;
     const chunks = []; for (let i = 0; i < d.cols.length; i += 6) chunks.push(d.cols.slice(i, i + 6));
     return `<div class="conf-doc">
       <div class="c-hd">${LOGO()}<div class="c-title"><div class="p">${E(o.proveedor)}</div><div class="s">${E(o.servicio)}</div><div class="o">${E(o.numero)}</div></div><div></div></div>
@@ -507,20 +513,20 @@
         <div class="sum-title">N° SUMINISTRO ${E(o.suministro)}</div>
         <table class="tb-res"><tr><td>Monto Contratado</td><td>${U.moneyConf(d.contratado)}</td></tr><tr><td>Monto Facturado</td><td>${U.moneyConf(d.facturado)}</td></tr><tr><td>Saldo restante</td><td>${U.moneyConf(d.saldo)}</td></tr><tr><td>Avance del Contrato</td><td>${U.pct(d.avance)}</td></tr></table>
         ${chunks.map((ch) => `<table class="tb-per"><tr class="idx"><td class="blank"></td>${ch.map((c) => `<td>${c.n}</td>`).join('')}</tr>
-          <tr class="per"><td class="lab">PERIODO</td>${ch.map((c) => `<td>${U.perLabel(c.periodo)}</td>`).join('')}</tr>
+          <tr class="per"><td class="lab">PERIODO</td>${ch.map((c) => `<td>${U.perLabel(c.periodo)}${c.hasta ? `<div style="font-weight:400;font-size:.8em">consumo al ${U.fmtDate(c.hasta)}</div>` : ''}</td>`).join('')}</tr>
           <tr><td class="lab">Estado</td>${ch.map((c) => `<td class="${c.estado === 'PAGADO' ? 'st-pag' : 'st-pen'}">${c.estado}</td>`).join('')}</tr>
           <tr><td style="font-weight:400">Número de Recibo</td>${ch.map((c) => `<td><span class="rec-link">${E(c.numero)}</span></td>`).join('')}</tr>
           <tr class="tot"><td class="lab">TOTAL</td>${ch.map((c) => `<td>${U.moneyConf(c.monto)}</td>`).join('')}</tr></table>`).join('')}
         <table class="tb-pay h"><tr><td>RECIBO A PAGAR N°</td><td>${d.idx}</td></tr></table>
-        <table class="tb-det"><tr><td>Recibo N°:</td><td>${E(r.numero)}</td></tr><tr><td>Periodo de Facturación:</td><td>${U.perLabel(r.periodo)}</td></tr><tr><td>Estado:</td><td class="pen">PENDIENTE</td></tr><tr><td>MONTO A CANCELAR:</td><td class="amt">${U.num(r.monto)}</td></tr></table>
+        <table class="tb-det"><tr><td>Recibo N°:</td><td>${E(r.numero)}</td></tr><tr><td>Periodo de Facturación:</td><td>${U.perLabel(r.periodo)}</td></tr><tr><td>Estado:</td><td class="pen">PENDIENTE</td></tr><tr><td>MONTO A CANCELAR:</td><td class="amt">${U.num(d.monto)}</td></tr></table>${d.monto !== r.monto ? `<div style="font-size:.85em;margin-top:6px">Pago parcial: el recibo total es de ${U.money(r.monto)} y se cubre con ${E(L.cargos(r).map((c) => `${L.orden(c.ordenId)?.numero} (${U.money(c.monto)})`).join(' y '))}.</div>` : ''}
       </div>
       <div class="c-stamp-row"><span class="c-stamp">CONFORMIDAD DEL SERVICIO</span></div>
       <div class="c-signs">${d.firmantes.map((f) => `<div class="sign"><div class="ln">${E(f.nombre)}</div><div class="c">${E(f.cargo)}</div></div>`).join('')}</div>
       <div class="c-foot">Emisión del recibo: ${U.fmtDate(r.fechaEmision)} · Vencimiento: ${U.fmtDate(r.fechaVencimiento)} · Conformidad generada el ${U.fmtDate(d.fecha)}</div>
     </div>`;
   }
-  function viewConf(r) {
-    const ov = openModal(`<div class="modal-hd"><h2>Conformidad — ${E(L.orden(r.ordenId).numero)} · ${U.perLabel(r.periodo)}</h2><button class="btn primary" data-print>🖨 Imprimir / Guardar PDF</button><button class="x" data-x>×</button></div><div class="modal-bd" style="background:#eef1ef;overflow:auto"><div id="print-area">${confDoc(r)}</div></div>`, { wide: true });
+  function viewConf(r, oid) {
+    const ov = openModal(`<div class="modal-hd"><h2>Conformidad — ${E(L.orden(oid || L.cargos(r)[0].ordenId).numero)} · ${U.perLabel(r.periodo)}</h2><button class="btn primary" data-print>🖨 Imprimir / Guardar PDF</button><button class="x" data-x>×</button></div><div class="modal-bd" style="background:#eef1ef;overflow:auto"><div id="print-area">${confDoc(r, oid)}</div></div>`, { wide: true });
     ov.querySelector('[data-x]').onclick = closeModal;
     ov.querySelector('[data-print]').onclick = () => window.print();
   }
@@ -550,6 +556,8 @@
         <div class="form">${field({ name: 'sbUrl', label: 'Project URL', value: c.supabase.url, full: true })}${field({ name: 'sbKey', label: 'Anon key', value: c.supabase.key, full: true })}</div>
         ${S.store.lastError ? `<div class="callout crit" style="margin-top:8px">${E(S.store.lastError)}</div>` : ''}
         <div class="row" style="margin-top:10px">${S.store.mode === 'supabase' ? '<span class="badge b-ok">Conectado</span><button class="btn" data-act="sb-disconnect">Desconectar</button><button class="btn" data-act="sb-push">Subir datos locales</button>' : '<button class="btn primary" data-act="sb-connect">Conectar</button>'}</div></div>
+      <div class="card"><h2>💾 Respaldo de datos</h2><p class="small muted">Los datos se guardan solo en este navegador. Descarga un respaldo con frecuencia; con él puedes recuperar todo o pasarlo a otra computadora. Los PDF adjuntados desde el sistema no se incluyen.</p>
+        <div class="row"><button class="btn primary" data-act="backup-export">Descargar respaldo</button><button class="btn" data-act="backup-import">Restaurar respaldo</button>${S.REALES ? '<button class="btn danger" data-act="reales-load">Volver a cargar los datos de la carpeta</button>' : ''}</div></div>
       <div class="card"><h2>🧪 Datos de demostración</h2><p class="small muted">Restaura las 5 órdenes simuladas (incluida la CJ-0444-2026 con los recibos de Nov-26 y Dic-26) y su historial desde 2024.</p><button class="btn danger" data-act="reset-demo">Restaurar datos simulados</button></div>
     </div></div>`;
   }
@@ -564,7 +572,7 @@
 
   /* ---------- acciones ---------- */
   function mailFor(r) {
-    const o = L.orden(r.ordenId); const g = L.requiereGerente(r.monto);
+    const o = { ...L.orden(r.ordenId), numero: L.numerosOrden(r) }; const g = L.requiereGerente(r.monto);
     let subject, body;
     if (r.etapa === 'EN_FIRMA') { subject = `Firma de conformidad - Orden ${o.numero} - Recibo ${r.numero}`; body = `Estimado(s):\n\nSe remite para su firma la conformidad del servicio "${o.servicio}" (orden ${o.numero}), recibo ${r.numero} de ${U.perLong(r.periodo)} por ${U.money(r.monto)}, con vencimiento el ${U.fmtDate(r.fechaVencimiento)}.\n${g ? 'Por superar 1 UIT requiere la firma del Ejecutivo de Logística y de la Gerente de Administración.' : 'Requiere la firma del Ejecutivo de Logística.'}\n\nSe adjuntan: recibo, conformidad y orden de servicio.\n\nSaludos,\n${cfg().usuario}`; }
     else if (r.etapa === 'FIRMADA') { subject = `Orden ${o.numero} - Recibo ${r.numero} - Conformidad firmada`; body = `Estimados de Recepción:\n\nSe remiten los tres documentos para su trámite de pago:\n1. Recibo ${r.numero} (${U.perLong(r.periodo)}) - ${U.money(r.monto)} - vence ${U.fmtDate(r.fechaVencimiento)}\n2. Conformidad del servicio firmada\n3. Orden de servicio ${o.numero}\n\nSaludos,\n${cfg().usuario}`; }
@@ -596,8 +604,21 @@
     const otras = S.state.ordenes.filter((x) => x.id !== o.id && x.estado !== 'CERRADA');
     const v = await ask({ title: `Asignar recibo ${r.numero} a otra orden`, ok: 'Asignar', fields: [{ name: 'destino', label: 'Orden destino', type: 'select', full: true, value: otras.find((x) => x.suministro === o.suministro)?.id || '__new', options: [{ value: '__new', label: '➕ Registrar una nueva orden…' }, ...otras.map((x) => ({ value: x.id, label: `${x.numero} — ${short(x.proveedor, 30)} (sum. ${x.suministro})` }))] }] });
     if (!v) return;
-    const assign = (dest) => { r.ordenId = dest.id; r.historial.push({ etapa: 'BLOQUEADO', fecha: L.today(), nota: `Recibo reasignado de ${o.numero} a ${dest.numero}`, usuario: cfg().usuario }); const ev = L.evaluar(r); if (ev.ok) L.aplicarEvaluacion(r, `Asignado a la orden ${dest.numero}. Conformidad generada.`); else r.motivos = ev.motivos; save(); ui.drawer = { type: 'recibo', id: r.id }; render(); toast(ev.ok ? '✔ Conformidad generada con la nueva orden.' : 'Asignado, pero sigue requiriendo gestión.'); };
+    const assign = (dest) => { r.ordenId = dest.id; delete r.cargos; delete r.cargoNota; r.historial.push({ etapa: 'BLOQUEADO', fecha: L.today(), nota: `Recibo reasignado de ${o.numero} a ${dest.numero}`, usuario: cfg().usuario }); const ev = L.evaluar(r); if (ev.ok) L.aplicarEvaluacion(r, `Asignado a la orden ${dest.numero}. Conformidad generada.`); else r.motivos = ev.motivos; save(); ui.drawer = { type: 'recibo', id: r.id }; render(); toast(ev.ok ? '✔ Conformidad generada con la nueva orden.' : 'Asignado, pero sigue requiriendo gestión.'); };
     if (v.destino === '__new') { ordenForm.onCreated = assign; ordenForm(null); } else assign(L.orden(v.destino));
+  }
+
+  async function cubrirConOtraOrden(r) {
+    const o = L.orden(r.ordenId); const s = Math.max(0, L.evaluar({ ...r, cargos: null }).saldoAntes);
+    const otras = S.state.ordenes.filter((x) => x.id !== o.id && x.estado !== 'CERRADA').sort((a, b) => (b.ruc === o.ruc) - (a.ruc === o.ruc));
+    if (!otras.length) return toast('No hay otra orden vigente.');
+    const v = await ask({ title: `Cubrir ${r.numero} con otra orden`, ok: 'Aplicar', intro: `<div class="callout info">Úsalo solo por excepción. El recibo es de ${U.money(r.monto)} y a ${E(o.numero)} le quedan ${U.money(s)}.</div>`, fields: [
+      { name: 'destino', label: 'Orden que cubre', type: 'select', full: true, value: otras[0].id, options: otras.map((x) => ({ value: x.id, label: `${x.numero} — ${short(x.proveedor, 26)} — saldo ${U.money(L.saldo(x))}` })) },
+      { name: 'modo', label: 'Cómo se reparte', type: 'select', full: true, value: s > 0 ? 'RESTO' : 'TODO', options: [{ value: 'RESTO', label: `Usar primero ${o.numero} y cubrir solo la diferencia` }, { value: 'TODO', label: 'Cargar todo el recibo a la otra orden' }] },
+      { name: 'nota', label: 'Motivo', type: 'textarea', full: true }] });
+    if (!v) return;
+    const ev = L.cubrirConOtra(r, v.destino, v.modo, v.nota);
+    save(); render(); toast(ev.ok ? '✔ Cargo registrado y conformidad generada.' : ev.motivos.map((m) => m.texto).join(' '), 6000);
   }
 
   const handlers = {
@@ -607,11 +628,19 @@
     'close-drawer': () => { ui.drawer = null; $('#drawer')?.remove(); },
     upload: (d) => uploadRecibo({ ordenId: d.orden || '' }),
     'upload-manual': () => uploadRecibo({ manual: true }),
-    'conf-view': (d) => viewConf(L.recibo(d.id)),
+    'conf-view': (d) => viewConf(L.recibo(d.id), d.orden),
+    'rec-etapa': async (d) => {
+      const r = L.recibo(d.id);
+      const v = await ask({ title: `Etapa actual del recibo ${r.numero}`, ok: 'Actualizar', fields: [
+        { name: 'etapa', label: '¿En qué etapa está?', type: 'select', value: L.STEP_OF(r.etapa), options: L.STEPS.filter((s) => s !== 'RECIBIDO').map((s) => ({ value: s, label: L.ETAPAS[s].label })) },
+        { name: 'fecha', label: 'Fecha en que pasó a esa etapa', type: 'date', value: L.today(), required: true }, { name: 'nota', label: 'Nota (opcional)', full: true }] });
+      if (!v) return; const err = L.transicion(r, 'fijarEtapa', v); if (err) return toast(err); save(); render(); toast(`${r.numero}: ${L.ETAPAS[r.etapa].label}`);
+    },
     'rec-act': async (d) => {
       const r = L.recibo(d.id); const o = L.orden(r.ordenId); let data = {};
       if (d.a === 'gestionAdicional') return registrarAdicional(o, U.ceilTo(Math.max(0, r.monto - L.evaluar(r).saldoAntes), 100), `Para el recibo ${r.numero} (${U.perLabel(r.periodo)})`);
       if (d.a === 'gestionAmpliacion') return registrarAmpliacion(o);
+      if (d.a === 'gestionOtra') return cubrirConOtraOrden(r);
       if (d.a === 'gestionNueva') return asignarNuevaOrden(r);
       if (d.a === 'observar') { data = await ask({ title: 'Observación de Recepción', ok: 'Registrar', fields: [{ name: 'nota', label: 'Detalle de la observación', type: 'textarea', full: true, required: true }] }); if (!data) return; }
       if (d.a === 'subsanar') { data = await ask({ title: 'Subsanar observación', ok: 'Reenviar a Recepción', intro: `<div class="callout high">${E(r.observacion || '')}</div>`, fields: [{ name: 'nota', label: '¿Qué se corrigió?', type: 'textarea', full: true }] }); if (!data) return; }
@@ -626,7 +655,12 @@
     'rec-attach': async (d) => { const f = await pickFile(); if (!f) return; const r = L.recibo(d.id); r.archivo = await S.store.putFile(f); save(); render(); toast('PDF adjuntado.'); },
     'conf-attach': async (d) => { const f = await pickFile(); if (!f) return; const r = L.recibo(d.id); r.conformidadFirmada = await S.store.putFile(f); save(); render(); toast('Conformidad firmada adjuntada.'); },
     'orden-attach': async (d) => { const f = await pickFile(); if (!f) return; const o = L.orden(d.id); o.archivo = await S.store.putFile(f); save(); render(); toast('PDF de la orden adjuntado.'); },
-    'file-open': async (d) => { const url = await S.store.getFileURL(d.key); if (url) window.open(url, '_blank'); else toast('No se encontró el archivo en este equipo.'); },
+    'file-open': async (d) => {
+      if (d.ruta) { // PDF original en la carpeta compartida: solo se puede abrir si el sistema se abrió como archivo
+        if (location.protocol !== 'file:') { toast('Abre el sistema con doble clic en index.html para ver este PDF: ' + d.ruta, 7000); return; }
+        window.open('file:///' + d.ruta.split('/').map((p, i) => (i ? encodeURIComponent(p) : p)).join('/'), '_blank'); return;
+      }
+      const url = await S.store.getFileURL(d.key); if (url) window.open(url, '_blank'); else toast('No se encontró el archivo en este equipo.'); },
     'orden-new': () => ordenForm(null),
     'orden-edit': (d) => ordenForm(L.orden(d.id)),
     'orden-adicional': (d) => registrarAdicional(L.orden(d.id), d.monto ? +d.monto : '', d.alcance || ''),
@@ -638,7 +672,7 @@
       toast('Se descargó el sustento mensual para el PBS anual (CSV). Al aprobarse en SIGAF, registra la nueva orden.', 6000);
     },
     'orden-close': (d) => { if (!confirm('¿Marcar la orden como cerrada? Ya no generará alertas.')) return; L.orden(d.id).estado = 'CERRADA'; save(); render(); },
-    'orden-delete': (d) => { if (S.state.recibos.some((r) => r.ordenId === d.id)) { toast('La orden tiene recibos; elimínalos primero o ciérrala.'); return; } if (!confirm('¿Eliminar la orden?')) return; S.store.remove('orden', d.id); ui.drawer = null; render(); },
+    'orden-delete': (d) => { if (L.recibosOrden(d.id).length || S.state.recibos.some((r) => r.ordenId === d.id)) { toast('La orden tiene recibos; elimínalos primero o ciérrala.'); return; } if (!confirm('¿Eliminar la orden?')) return; S.store.remove('orden', d.id); ui.drawer = null; render(); },
     'pred-orden': (d) => { ui.pred.orden = d.id; ui.view = 'predicciones'; ui.drawer = null; render(); },
     'export-ics': () => { U.download('alertas-pago-servicios.ics', L.ics(), 'text/calendar'); toast('Abre el archivo .ics para agregar los recordatorios a Outlook.', 5000); },
     'export-csv': () => {
@@ -667,7 +701,16 @@
     },
     'sb-disconnect': () => { S.store.disconnect(); cfg().supabase = { url: '', key: '' }; save(); render(); },
     'sb-push': async () => { const c = cfg(); await S.store.useSupabase(c.supabase.url, c.supabase.key, true); toast('Datos locales subidos a Supabase.'); render(); },
-    'reset-demo': () => { if (!confirm('Se reemplazarán todos los datos por los simulados. ¿Continuar?')) return; S.store.reset(); ui.drawer = null; render(); toast('Datos simulados restaurados.'); },
+    'backup-export': () => { U.download(`respaldo-pagos-${L.today()}.json`, JSON.stringify({ ordenes: S.state.ordenes, recibos: S.state.recibos }, null, 1), 'application/json'); toast('Respaldo descargado. Contiene datos de PERUPETRO: guárdalo en un lugar seguro.', 5000); },
+    'backup-import': async () => {
+      const f = await pickFile('.json,application/json'); if (!f) return; let d;
+      try { d = JSON.parse(await f.text()); } catch (e) { return toast('El archivo no es un respaldo válido.'); }
+      if (!Array.isArray(d.ordenes) || !Array.isArray(d.recibos)) return toast('El archivo no es un respaldo válido.');
+      if (!confirm(`El respaldo tiene ${d.ordenes.length} órdenes y ${d.recibos.length} recibos. Se reemplazarán los datos actuales. ¿Continuar?`)) return;
+      S.store.replace(d); ui.drawer = null; render(); toast('Respaldo restaurado.');
+    },
+    'reales-load': () => { if (!confirm('Se perderán los cambios hechos en el sistema desde la carga inicial. Descarga antes un respaldo. ¿Continuar?')) return; S.store.replace(S.REALES); ui.drawer = null; render(); toast('Datos reales cargados de nuevo.'); },
+    'reset-demo': () => { if (!confirm(S.state.demo ? 'Se reemplazarán todos los datos por los simulados. ¿Continuar?' : 'ATENCIÓN: se borrarán tus datos REALES y se pondrán datos simulados. Descarga antes un respaldo. ¿Continuar?')) return; S.store.reset(); ui.drawer = null; render(); toast('Datos simulados restaurados.'); },
   };
 
   document.addEventListener('click', (e) => {

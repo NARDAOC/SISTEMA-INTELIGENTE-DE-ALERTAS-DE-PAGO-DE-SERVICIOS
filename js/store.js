@@ -61,6 +61,11 @@
       config.firmantes = Object.assign(structuredClone(S.DEFAULT_CONFIG.firmantes), cfg.firmantes || {});
       let data = null;
       try { data = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { /* ignore */ }
+      if (S.REALES && (!data || data.demo)) { // documentos/datos-reales.js reemplaza la demostración una sola vez
+        if (data) localStorage.setItem(KEY + '.demo', JSON.stringify(data));
+        data = Object.assign(structuredClone(S.REALES), { demo: false });
+      }
+      if (S.REALES && data && !data.demo) store.corregir(data);
       if (!data) { data = S.seed(config.uit); data.demo = true; }
       S.state = { config, ordenes: data.ordenes, recibos: data.recibos, demo: !!data.demo };
       if (config.supabase.url && config.supabase.key) {
@@ -68,6 +73,18 @@
         catch (e) { store.lastError = e.message; }
       }
       store.saveLocal();
+    },
+    /* Lleva a los datos ya guardados las etapas corregidas en datos-reales.js, solo en recibos que el usuario no movió. */
+    corregir({ ordenes, recibos }) {
+      const nuevos = new Map(S.REALES.recibos.map((r) => [r.id, r]));
+      recibos.forEach((r) => {
+        const n = nuevos.get(r.id);
+        if (!n || n.etapa === r.etapa || !(r.historial || []).every((h) => h.usuario === 'Importación')) return;
+        ['etapa', 'historial', 'cargos', 'conformidad', 'porConfirmar', 'pago', 'motivos', 'cargoNota'].forEach((k) => { if (n[k] === undefined) delete r[k]; else r[k] = structuredClone(n[k]); });
+        (n.cargos || []).forEach((c) => { if (!ordenes.some((o) => o.id === c.ordenId)) { const o = S.REALES.ordenes.find((x) => x.id === c.ordenId); if (o) ordenes.push(structuredClone(o)); } });
+        if (!n.conformidadFirmada && r.conformidadFirmada && r.conformidadFirmada.ruta) delete r.conformidadFirmada;
+        else if (n.conformidadFirmada && !r.conformidadFirmada) r.conformidadFirmada = structuredClone(n.conformidadFirmada);
+      });
     },
     async useSupabase(url, key, pushLocal) {
       sb = await connect(url, key);
@@ -98,10 +115,11 @@
       if (sb) deleted[table].add(id);
       store.save();
     },
-    reset() {
-      const d = S.seed(S.state.config.uit);
+    replace(d) { store.reset(structuredClone({ ordenes: d.ordenes, recibos: d.recibos })); },
+    reset(datos) {
+      const d = datos || S.seed(S.state.config.uit);
       if (sb) { S.state.ordenes.forEach((x) => deleted.sia_ordenes.add(x.id)); S.state.recibos.forEach((x) => deleted.sia_recibos.add(x.id)); synced.clear(); }
-      S.state.ordenes = d.ordenes; S.state.recibos = d.recibos; S.state.demo = true;
+      S.state.ordenes = d.ordenes; S.state.recibos = d.recibos; S.state.demo = !datos;
       [...d.ordenes].forEach((x) => deleted.sia_ordenes.delete(x.id)); [...d.recibos].forEach((x) => deleted.sia_recibos.delete(x.id));
       store.save();
     },

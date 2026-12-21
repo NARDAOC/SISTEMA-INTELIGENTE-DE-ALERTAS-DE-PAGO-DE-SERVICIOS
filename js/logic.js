@@ -24,15 +24,22 @@
     today() { return cfg().fechaReferencia || U.fmtISO(new Date()); },
     orden(id) { return st().ordenes.find((o) => o.id === id); },
     recibo(id) { return st().recibos.find((r) => r.id === id); },
-    recibosOrden(oid) { return st().recibos.filter((r) => r.ordenId === oid).sort((a, b) => a.periodo.localeCompare(b.periodo)); },
+    // Un recibo se carga normalmente a su orden; por excepción puede cubrirse con otra orden o con varias (r.cargos).
+    cargos(r) { return r.cargos && r.cargos.length ? r.cargos : [{ ordenId: r.ordenId, monto: r.monto }]; },
+    cargoEn(r, oid) { return U.round2(U.sum(L.cargos(r).filter((c) => c.ordenId === oid).map((c) => c.monto))); },
+    ordenesDe(r) { return L.cargos(r).map((c) => L.orden(c.ordenId)).filter(Boolean); },
+    numerosOrden(r) { return L.ordenesDe(r).map((o) => o.numero).join(' + '); },
+    suministroDe(r) { return r.suministro || L.orden(r.ordenId)?.suministro; },
+    // Recibos con cargo a la orden (los que afectan su saldo)
+    recibosOrden(oid) { return st().recibos.filter((r) => L.cargos(r).some((c) => c.ordenId === oid)).sort((a, b) => a.periodo.localeCompare(b.periodo) || a.numero.localeCompare(b.numero)); },
     terminoActual(o) { return [o.termino, ...(o.ampliaciones || []).map((a) => a.nuevaFechaTermino)].sort().pop(); },
     contratado(o) { return o.montoContratado + U.sum((o.adicionales || []).map((a) => +a.monto)) + U.sum((o.ampliaciones || []).map((a) => +(a.monto || 0))); },
     cuenta(r) { return r.etapa !== 'BLOQUEADO'; },
     facturado(o, { excluir, hastaPeriodo } = {}) {
-      return U.round2(U.sum(L.recibosOrden(o.id).filter((r) => L.cuenta(r) && r.id !== excluir && (!hastaPeriodo || r.periodo <= hastaPeriodo)).map((r) => r.monto)));
+      return U.round2(U.sum(L.recibosOrden(o.id).filter((r) => L.cuenta(r) && r.id !== excluir && (!hastaPeriodo || r.periodo <= hastaPeriodo)).map((r) => L.cargoEn(r, o.id))));
     },
     saldo(o) { return U.round2(L.contratado(o) - L.facturado(o)); },
-    bloqueadoMonto(o) { return U.round2(U.sum(L.recibosOrden(o.id).filter((r) => r.etapa === 'BLOQUEADO').map((r) => r.monto))); },
+    bloqueadoMonto(o) { return U.round2(U.sum(L.recibosOrden(o.id).filter((r) => r.etapa === 'BLOQUEADO').map((r) => L.cargoEn(r, o.id)))); },
     estadoOrden(o) {
       if (o.estado === 'CERRADA') return { id: 'CERRADA', label: 'Cerrada', cls: 'b-gray' };
       const d = U.diffDays(L.today(), L.terminoActual(o));
@@ -43,18 +50,34 @@
     requiereGerente(monto) { return monto > cfg().uit; },
     identificador(r) {
       // Hasta Recepción el trámite se identifica por N° de orden; desde Contabilidad, por N° de recibo.
-      const o = L.orden(r.ordenId);
-      return ['CONTABILIDAD', 'TESORERIA', 'PAGADO'].includes(r.etapa) ? { tipo: 'Recibo', valor: r.numero } : { tipo: 'Orden', valor: o ? o.numero : '—' };
+      return ['CONTABILIDAD', 'TESORERIA', 'PAGADO'].includes(r.etapa) ? { tipo: 'Recibo', valor: r.numero } : { tipo: 'Orden', valor: L.numerosOrden(r) || '—' };
     },
 
     /* ---------- Evaluación de cobertura (saldo / vigencia) ---------- */
     evaluar(r) {
-      const o = L.orden(r.ordenId); const motivos = [];
-      const saldoAntes = U.round2(L.contratado(o) - L.facturado(o, { excluir: r.id }));
-      if (saldoAntes + 0.001 < r.monto) motivos.push({ tipo: 'SALDO', texto: `El saldo disponible (${U.money(saldoAntes)}) no cubre el recibo (${U.money(r.monto)}). Faltan ${U.money(r.monto - saldoAntes)}.` });
-      const term = L.terminoActual(o);
-      if (o.estado === 'CERRADA' || r.fechaEmision > term) motivos.push({ tipo: 'VENCIDA', texto: `La orden ${o.numero} venció el ${U.fmtDate(term)} y el recibo es del ${U.fmtDate(r.fechaEmision)}.` });
-      return { ok: !motivos.length, motivos, saldoAntes };
+      const motivos = []; let saldoAntes = 0; const cargos = L.cargos(r);
+      cargos.forEach((c) => {
+        const o = L.orden(c.ordenId); if (!o) return;
+        const en = cargos.length > 1 || c.ordenId !== r.ordenId ? ` de ${o.numero}` : '';
+        const saldo = U.round2(L.contratado(o) - L.facturado(o, { excluir: r.id })); saldoAntes += saldo;
+        if (saldo + 0.001 < c.monto) motivos.push({ tipo: 'SALDO', texto: `El saldo disponible${en} (${U.money(saldo)}) no cubre ${en ? 'el cargo' : 'el recibo'} (${U.money(c.monto)}). Faltan ${U.money(c.monto - saldo)}.` });
+        // Cuenta la fecha hasta la que se consumió (el recibo puede emitirse días después del término de la orden).
+        const term = L.terminoActual(o); const hasta = r.consumoHasta || r.fechaEmision;
+        if (o.estado === 'CERRADA' || hasta > term) motivos.push({ tipo: 'VENCIDA', texto: `La orden ${o.numero} venció el ${U.fmtDate(term)} y el recibo ${r.consumoHasta ? 'cubre consumo hasta el' : 'es del'} ${U.fmtDate(hasta)}.` });
+      });
+      return { ok: !motivos.length, motivos, saldoAntes: U.round2(saldoAntes) };
+    },
+    // Pago excepcional: cubre el recibo con el saldo de otra orden ('RESTO' = primero su orden y la diferencia con la otra).
+    cubrirConOtra(r, destinoId, modo, nota) {
+      const o = L.orden(r.ordenId); const dest = L.orden(destinoId);
+      const propio = modo === 'RESTO' ? Math.max(0, Math.min(r.monto, U.round2(L.contratado(o) - L.facturado(o, { excluir: r.id })))) : 0;
+      const antes = r.cargos;
+      r.cargos = [...(propio > 0 ? [{ ordenId: o.id, monto: propio }] : []), { ordenId: dest.id, monto: U.round2(r.monto - propio) }];
+      const ev = L.evaluar(r);
+      if (!ev.ok) { if (antes) r.cargos = antes; else delete r.cargos; return ev; }
+      r.cargoNota = `Excepción: ${propio > 0 ? `${U.money(propio)} con ${o.numero} y ` : ''}${U.money(r.monto - propio)} con el saldo de ${dest.numero}.` + (nota ? ' ' + nota : '');
+      L.aplicarEvaluacion(r, r.cargoNota + ' Conformidad generada.');
+      return ev;
     },
     push(r, etapa, nota, usuario) {
       r.historial = r.historial || [];
@@ -103,13 +126,20 @@
         case 'OBSERVADO': return [{ id: 'subsanar', label: 'Observación subsanada → reenviar a Recepción', primary: true }];
         case 'CONTABILIDAD': return [{ id: 'registrarSigaf', label: 'Registrado en SIGAF → Tesorería', primary: true }];
         case 'TESORERIA': return [{ id: 'pagar', label: 'Marcar como pagado', primary: true }];
-        case 'BLOQUEADO': return [{ id: 'gestionAdicional', label: 'Registrar monto adicional (PBS)', primary: true }, { id: 'gestionAmpliacion', label: 'Registrar ampliación' }, { id: 'gestionNueva', label: 'Asignar a nueva orden' }, { id: 'reevaluar', label: 'Re-evaluar' }];
+        case 'BLOQUEADO': return [{ id: 'gestionAdicional', label: 'Registrar monto adicional (PBS)', primary: true }, { id: 'gestionOtra', label: 'Cubrir con saldo de otra orden' }, { id: 'gestionAmpliacion', label: 'Registrar ampliación' }, { id: 'gestionNueva', label: 'Asignar a nueva orden' }, { id: 'reevaluar', label: 'Re-evaluar' }];
         default: return [];
       }
     },
     transicion(r, accion, data = {}) {
       const today = L.today(); const nota = data.nota ? ' — ' + data.nota : '';
+      if (!['deshacer', 'reevaluar'].includes(accion)) delete r.porConfirmar;
       switch (accion) {
+        case 'fijarEtapa': {
+          const f = data.fecha || today; const g = L.requiereGerente(r.monto); const i = STEPS.indexOf(data.etapa);
+          if (i >= STEPS.indexOf('EN_FIRMA')) { const s = i >= STEPS.indexOf('FIRMADA') ? r.firmas?.ejecutivo || f : null; r.firmas = { ejecutivo: s, gerente: g ? s : 'NA' }; } else delete r.firmas;
+          if (data.etapa === 'PAGADO') r.pago = { fecha: f, operacion: '' }; else delete r.pago;
+          L.push(r, data.etapa, 'Etapa actualizada' + nota); r.historial[r.historial.length - 1].fecha = f; break;
+        }
         case 'enviarFirma':
           r.firmas = { ejecutivo: null, gerente: L.requiereGerente(r.monto) ? null : 'NA' };
           L.push(r, 'EN_FIRMA', (L.requiereGerente(r.monto) ? 'Enviada a firma del Ejecutivo de Logística y de la Gerente de Administración (monto > 1 UIT)' : 'Enviada a firma del Ejecutivo de Logística (monto ≤ 1 UIT)') + nota);
@@ -160,7 +190,7 @@
     /* ---------- Historial y predicción ---------- */
     serie(suministro) {
       const m = new Map();
-      st().recibos.forEach((r) => { const o = L.orden(r.ordenId); if (o && o.suministro === suministro) m.set(r.periodo, (m.get(r.periodo) || 0) + r.monto); });
+      st().recibos.forEach((r) => { if (L.suministroDe(r) === suministro) m.set(r.periodo, (m.get(r.periodo) || 0) + r.monto); });
       return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([periodo, monto]) => ({ periodo, monto: U.round2(monto) }));
     },
     diaEmision(o) {
@@ -168,7 +198,7 @@
       return ds.length ? Math.round(U.median(ds)) : (o.diaFacturacion || 10);
     },
     serieRecibos(suministro) {
-      return st().recibos.filter((r) => L.orden(r.ordenId)?.suministro === suministro).sort((a, b) => a.periodo.localeCompare(b.periodo));
+      return st().recibos.filter((r) => L.suministroDe(r) === suministro).sort((a, b) => a.periodo.localeCompare(b.periodo));
     },
     forecast(serie, h, fallback, startPeriodo) {
       const vals = serie.map((x) => x.monto); const n = vals.length;
@@ -182,32 +212,39 @@
         for (let k = 1; k <= h; k++) { const sd = 1.28 * sigma * (1 + 0.05 * k); pts.push({ periodo: U.addMonths(start, k - 1), v: base, lo: Math.max(0, base - sd), hi: base + sd }); }
         return { method, points: pts, mape, sigma, n };
       }
+      // Se prueban varios métodos y se usa el que mejor habría acertado los últimos meses (consumos y tarifas cambian de golpe).
       const N = Math.min(n, 36); const ys = vals.slice(-N); const pers = serie.slice(-N).map((x) => x.periodo);
-      const mon = (p) => +p.slice(5) - 1;
-      const s = Array(12).fill(1); const seasonal = N >= 24;
-      if (seasonal) {
+      const nombres = { ESTACIONAL: 'Tendencia amortiguada + estacionalidad mensual', TENDENCIA: 'Tendencia amortiguada', RECIENTE: 'Promedio de los últimos 3 recibos', ULTIMO: 'Nivel del último recibo' };
+      const candidatos = (len) => ['RECIENTE', 'ULTIMO', 'TENDENCIA', ...(len >= 24 ? ['ESTACIONAL'] : [])];
+      const err = {}; const desde = Math.max(4, N - 8);
+      for (let i = desde; i < N; i++) candidatos(i).forEach((k) => { (err[k] = err[k] || []).push({ e: L.proyectar(k, ys.slice(0, i), pers.slice(0, i), [pers[i]])[0] - ys[i], y: ys[i] }); });
+      const total = N - desde; const puntaje = (k) => U.mean(err[k].map((x) => Math.abs(x.e)));
+      const mejor = Object.keys(err).filter((k) => err[k].length === total || err[k].length >= 6).sort((x, y) => puntaje(x) - puntaje(y))[0];
+      sigma = Math.max(Math.sqrt(U.mean(err[mejor].map((x) => x.e ** 2))), 0.01 * U.mean(ys));
+      mape = U.mean(err[mejor].map((x) => Math.abs(x.e) / x.y));
+      const perF = Array.from({ length: h }, (_, k) => U.addMonths(start, k));
+      L.proyectar(mejor, ys, pers, perF).forEach((v, k) => { const sd = 1.28 * sigma * Math.sqrt(1 + (k + 1) / 18); pts.push({ periodo: perF[k], v, lo: Math.max(0, v - sd), hi: v + sd }); });
+      return { method: `${nombres[mejor]} (${N} meses de historial; el más acertado en los últimos ${err[mejor].length})`, points: pts, mape, sigma, n, seasonal: mejor === 'ESTACIONAL' };
+    },
+    proyectar(modelo, ys, pers, perF) {
+      if (modelo === 'ULTIMO') return perF.map(() => ys[ys.length - 1]);
+      if (modelo === 'RECIENTE') return perF.map(() => U.mean(ys.slice(-3)));
+      const mon = (p) => +p.slice(5) - 1; const s = Array(12).fill(1);
+      if (modelo === 'ESTACIONAL') {
         const { a, b } = U.linreg(ys); const acc = Array.from({ length: 12 }, () => []);
         ys.forEach((y, i) => acc[mon(pers[i])].push(y / (a + b * i)));
         acc.forEach((arr, m) => { s[m] = arr.length ? U.mean(arr) : 1; });
         const avg = U.mean(s); for (let m = 0; m < 12; m++) s[m] /= avg;
       }
-      const d = ys.map((y, i) => y / s[mon(pers[i])]);
-      const W = Math.min(N, 18); const dd = d.slice(-W); let { a, b } = U.linreg(dd);
+      const dd = ys.map((y, i) => y / s[mon(pers[i])]).slice(-18); let { a, b } = U.linreg(dd);
       const lim = 0.02 * U.mean(dd); b = Math.max(-lim, Math.min(lim, b));
-      const res = dd.map((v, i) => (v - (a + b * i)) * s[mon(pers[N - W + i])]);
-      sigma = Math.max(U.std(res), 0.01 * U.mean(ys));
-      mape = U.mean(res.map((r, i) => Math.abs(r) / ys[N - W + i]));
-      const level = a + b * (W - 1); const phi = 0.92; let damp = 0;
-      for (let k = 1; k <= h; k++) {
-        damp += Math.pow(phi, k); const p = U.addMonths(start, k - 1);
-        const v = Math.max(0, (level + b * damp) * s[mon(p)]); const sd = 1.28 * sigma * Math.sqrt(1 + k / W);
-        pts.push({ periodo: p, v, lo: Math.max(0, v - sd), hi: v + sd });
-      }
-      method = seasonal ? `Tendencia amortiguada + estacionalidad mensual (${N} meses de historial)` : `Tendencia amortiguada (${N} meses de historial)`;
-      return { method, points: pts, mape, sigma, n, seasonal };
+      const level = a + b * (dd.length - 1); let damp = 0;
+      return perF.map((p, k) => { damp += Math.pow(0.92, k + 1); return Math.max(0, (level + b * damp) * s[mon(p)]); });
     },
+    // Días entre el fin del consumo y la emisión del recibo (último recibo que lo indica)
+    desfase(o) { const r = L.serieRecibos(o.suministro).filter((x) => x.consumoHasta).pop(); return r ? Math.max(0, U.diffDays(r.consumoHasta, r.fechaEmision)) : 0; },
     mesesRestantes(o) {
-      const rs = L.recibosOrden(o.id); const day = L.diaEmision(o); const term = L.terminoActual(o);
+      const rs = st().recibos.filter((r) => r.ordenId === o.id && L.suministroDe(r) === o.suministro).sort((a, b) => a.periodo.localeCompare(b.periodo)); const day = L.diaEmision(o); const term = U.addDays(L.terminoActual(o), L.desfase(o));
       let last = rs.length ? rs[rs.length - 1].periodo : U.addMonths(U.periodoOf(o.inicio), -1);
       if (!rs.length && U.dateInPeriod(U.periodoOf(o.inicio), day) < o.inicio) last = U.periodoOf(o.inicio);
       let k = 0; while (k < 48 && U.dateInPeriod(U.addMonths(last, k + 1), day) <= term) k++;
@@ -279,7 +316,7 @@
       let fecha, fuente;
       if (last?.proxFacturacion?.mes === p) { fecha = last.proxFacturacion.fechaFacturacion; fuente = 'indicada en el último recibo'; }
       else { const d = L.diaEmision(o); fecha = U.dateInPeriod(p, d); fuente = `estimada según historial (suele emitirse el día ${d})`; }
-      return { periodo: p, fecha, fuente, fueraDeOrden: fecha > L.terminoActual(o) };
+      return { periodo: p, fecha, fuente, fueraDeOrden: U.addDays(fecha, -L.desfase(o)) > L.terminoActual(o) };
     },
 
     /* ---------- Alertas ---------- */
@@ -294,7 +331,8 @@
         if (r.etapa === 'BLOQUEADO') add({ key: `bloq-${r.id}`, nivel: 'crit', icon: '🚫', titulo: `No se puede hacer la conformidad del recibo ${r.numero}`, detalle: (r.motivos || L.evaluar(r).motivos).map((m) => m.texto).join(' ') + ' Gestiona monto adicional (PBS), ampliación o nueva orden.', fecha: r.fechaVencimiento, recibo: r.id });
         if (r.etapa === 'OBSERVADO') add({ key: `obs-${r.id}`, nivel: 'high', icon: '⚠️', titulo: `Recepción observó el trámite de la orden ${o.numero}`, detalle: r.observacion || '', fecha: r.historial.at(-1).fecha, recibo: r.id });
         const lastH = (r.historial || []).at(-1);
-        if (lastH && !['BLOQUEADO', 'OBSERVADO'].includes(r.etapa)) {
+        if (r.porConfirmar) add({ key: `conf-${r.id}`, nivel: 'med', icon: '❓', titulo: `Confirma la etapa del recibo ${r.numero}`, detalle: `${o.proveedor} · ${U.money(r.monto)}. Se importó como "${ETAPAS[r.etapa].label}"; indica si ya se firmó, se envió o se pagó.`, fecha: r.fechaVencimiento, recibo: r.id });
+        else if (lastH && !['BLOQUEADO', 'OBSERVADO'].includes(r.etapa)) {
           const dd = U.diffDays(lastH.fecha, today);
           if (dd > c.diasEstancado) add({ key: `est-${r.id}`, nivel: 'med', icon: '🐢', titulo: `${L.identificador(r).tipo} ${L.identificador(r).valor} lleva ${dd} días en "${ETAPAS[r.etapa].label}"`, detalle: `Área responsable: ${ETAPAS[r.etapa].area}. Haz seguimiento.` + (r.etapa === 'EN_FIRMA' ? (L.requiereGerente(r.monto) ? ' Requiere firma del Ejecutivo y de la Gerente (> 1 UIT).' : ' Requiere firma del Ejecutivo (≤ 1 UIT).') : ''), fecha: lastH.fecha, recibo: r.id });
         }
@@ -318,16 +356,17 @@
     },
 
     /* ---------- Conformidad ---------- */
-    conformidad(r) {
-      const o = L.orden(r.ordenId); const fc = r.conformidad?.fecha || L.today();
+    conformidad(r, oid) {
+      const o = L.orden(oid || L.cargos(r)[0].ordenId); const monto = L.cargoEn(r, o.id); const fc = r.conformidad?.fecha || L.today();
       const list = L.recibosOrden(o.id).filter((x) => L.cuenta(x) && x.periodo <= r.periodo);
-      const cols = list.map((x, i) => ({ n: i + 1, periodo: x.periodo, numero: x.numero, monto: x.monto, estado: x.id !== r.id && x.pago && x.pago.fecha <= fc ? 'PAGADO' : 'PENDIENTE', id: x.id }));
-      const facturado = U.round2(U.sum(list.map((x) => x.monto)));
+      const fin = (x) => x.consumoHasta || '';
+      const cols = list.map((x, i) => ({ n: i + 1, periodo: x.periodo, numero: x.numero, monto: L.cargoEn(x, o.id), hasta: fin(x), estado: x.id !== r.id && x.pago && (!x.pago.fecha || x.pago.fecha <= fc) ? 'PAGADO' : 'PENDIENTE', id: x.id }));
+      const facturado = U.round2(U.sum(cols.map((x) => x.monto)));
       const contratado = L.contratado(o);
       const c = cfg();
       const firmantes = [c.firmantes.ejecutivo];
       if (L.requiereGerente(r.monto)) firmantes.push(c.firmantes.gerente);
-      return { o, r, cols, idx: cols.findIndex((x) => x.id === r.id) + 1, facturado, contratado, saldo: U.round2(contratado - facturado), avance: facturado / contratado, firmantes, fecha: fc };
+      return { o, r, monto, cols, idx: cols.findIndex((x) => x.id === r.id) + 1, facturado, contratado, saldo: U.round2(contratado - facturado), avance: facturado / contratado, firmantes, fecha: fc };
     },
 
     /* ---------- Calendario (.ics) ---------- */
@@ -339,7 +378,7 @@
           `SUMMARY:${summary.replace(/[,;]/g, ' ')}`, `DESCRIPTION:${desc.replace(/[,;\n]/g, ' ')}`,
           'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${summary.replace(/[,;]/g, ' ')}`, `TRIGGER:-P${alarmDays}D`, 'END:VALARM', 'END:VEVENT');
       };
-      st().recibos.filter((r) => r.etapa !== 'PAGADO').forEach((r) => { const o = L.orden(r.ordenId); ev('venc-' + r.id, r.fechaVencimiento, `Vence recibo ${r.numero} (${o.numero})`, `${o.proveedor} - S/ ${r.monto} - etapa ${ETAPAS[r.etapa].label}`, c.diasAvisoVencimiento); });
+      st().recibos.filter((r) => r.etapa !== 'PAGADO').forEach((r) => { const o = L.orden(r.ordenId); ev('venc-' + r.id, r.fechaVencimiento, `Vence recibo ${r.numero} (${L.numerosOrden(r)})`, `${o.proveedor} - S/ ${r.monto} - etapa ${ETAPAS[r.etapa].label}`, c.diasAvisoVencimiento); });
       st().ordenes.filter((o) => o.estado !== 'CERRADA').forEach((o) => {
         ev('orden-' + o.id, L.terminoActual(o), `Vence orden ${o.numero}`, `${o.servicio} - gestionar ampliación o nueva orden`, Math.min(c.diasAvisoOrden, 60));
         const nx = L.proximoRecibo(o); if (nx && !nx.fueraDeOrden) ev(`nuevo-${o.id}-${nx.periodo}`, nx.fecha, `Descargar recibo ${U.perLabel(nx.periodo)} - ${o.proveedor}`, `Subirlo al sistema para generar la conformidad (${o.numero})`, Math.max(c.diasAvisoNuevoRecibo, 0));

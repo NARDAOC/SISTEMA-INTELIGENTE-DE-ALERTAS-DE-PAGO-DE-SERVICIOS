@@ -285,3 +285,7 @@ table.t tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
   .conf-doc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .overlay { background: none; }
 }
+
+/* Tabla angosta del panel */
+table.t.compact td { padding-left: 4px; padding-right: 4px; }
+table.t.compact .badge { font-size: 11px; padding-left: 6px; padding-right: 6px; }
