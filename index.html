@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sistema Inteligente de Alertas de Pago de Servicios — PERUPETRO</title>
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="assets/logo.png" onerror="this.onerror=null;this.src='assets/logo.svg'" alt="PERUPETRO">
+        <div class="brand-sub">Alertas de pago<br>de servicios</div>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="sidebar-foot" id="foot"></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <h1 id="title">Panel</h1>
+        <div id="chips" class="row"></div>
+        <div class="spacer"></div>
+        <button class="btn" data-act="export-ics" title="Agregar vencimientos y avisos a Outlook">📅 Calendario</button>
+        <button class="btn primary" data-act="upload">⬆ Subir recibo</button>
+      </header>
+      <section class="content" id="content">Cargando…</section>
+    </main>
+  </div>
+  <noscript>Este sistema requiere JavaScript.</noscript>
+  <script src="js/util.js"></script>
+  <script src="js/logic.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/pdfparse.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

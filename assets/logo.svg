@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 80" role="img" aria-label="PERUPETRO">
+  <!-- Logo provisional. Reemplazar por el logo oficial en assets/logo.png -->
+  <rect x="0" y="12" width="118" height="56" fill="#c8102e"/>
+  <rect x="162" y="12" width="138" height="56" fill="#1f4d2b"/>
+  <text x="12" y="55" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" fill="#fff">Perú</text>
+  <text x="182" y="55" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" fill="#fff">petro</text>
+  <circle cx="140" cy="40" r="38" fill="#fff"/>
+  <path d="M140 6 a34 34 0 0 0 -30 50" fill="none" stroke="#c8102e" stroke-width="7" stroke-linecap="round"/>
+  <path d="M140 14 C150 30 164 42 164 54 a24 24 0 0 1 -48 0 C116 42 130 30 140 14 Z" fill="#1f4d2b"/>
+  <ellipse cx="131" cy="48" rx="4" ry="8" fill="#fff" opacity=".35"/>
+</svg>
