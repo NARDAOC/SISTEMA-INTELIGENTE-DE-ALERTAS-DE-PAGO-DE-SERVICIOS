@@ -1,19 +1,20 @@
 /* Interfaz de usuario. */
 (function (S) {
-  const U = S.U, L = S.L, E = U.esc;
+  const U = S.U, L = S.L, E = U.esc, ic = S.ic;
   const $ = (sel, el = document) => el.querySelector(sel);
   const LOGO = (cls = '') => `<img class="${cls}" src="assets/logo.png" onerror="this.onerror=null;this.src='assets/logo.svg'" alt="PERUPETRO">`;
   const ui = { view: 'panel', drawer: null, pred: { orden: null, h: 12 }, filtros: { orden: '', etapa: '', q: '' } };
   S.ui = ui;
 
   const VIEWS = [
-    { id: 'panel', label: 'Panel de alertas', ico: '🔔' },
-    { id: 'seguimiento', label: 'Seguimiento', ico: '🧭' },
-    { id: 'recibos', label: 'Recibos', ico: '🧾' },
-    { id: 'ordenes', label: 'Órdenes de servicio', ico: '📑' },
-    { id: 'predicciones', label: 'Predicciones', ico: '📈' },
-    { id: 'conformidades', label: 'Conformidades', ico: '✅' },
-    { id: 'config', label: 'Configuración', ico: '⚙️' },
+    { id: 'panel', label: 'Panel de alertas', ico: 'campana' },
+    { id: 'carpetas', label: 'Mis carpetas', ico: 'carpeta' },
+    { id: 'seguimiento', label: 'Seguimiento', ico: 'ruta' },
+    { id: 'recibos', label: 'Recibos', ico: 'recibo' },
+    { id: 'ordenes', label: 'Órdenes de servicio', ico: 'documento' },
+    { id: 'predicciones', label: 'Predicciones', ico: 'grafico' },
+    { id: 'conformidades', label: 'Conformidades', ico: 'conforme' },
+    { id: 'config', label: 'Configuración', ico: 'ajustes' },
   ];
   const NIVEL = { crit: { cls: 'crit', b: 'b-crit', t: 'Crítico' }, high: { cls: 'high', b: 'b-high', t: 'Alto' }, med: { cls: 'med', b: 'b-med', t: 'Seguimiento' }, info: { cls: 'info', b: 'b-info', t: 'Info' } };
 
@@ -75,8 +76,9 @@
   /* ---------- shell ---------- */
   function renderShell() {
     const alerts = L.alertas(); const crit = alerts.filter((a) => a.nivel === 'crit').length;
+    const nuevos = alerts.filter((a) => a.subir).length;
     const pend = S.state.recibos.filter((r) => r.etapa !== 'PAGADO').length;
-    $('#nav').innerHTML = VIEWS.map((v) => `<button data-act="nav" data-view="${v.id}" class="${ui.view === v.id ? 'active' : ''}"><span class="nav-ico">${v.ico}</span>${v.label}${v.id === 'panel' && crit ? `<span class="badge b-crit">${crit}</span>` : ''}${v.id === 'seguimiento' && pend ? `<span class="badge b-gray">${pend}</span>` : ''}</button>`).join('');
+    $('#nav').innerHTML = VIEWS.map((v) => `<button data-act="nav" data-view="${v.id}" class="${ui.view === v.id ? 'active' : ''}"><span class="nav-ico">${ic(v.ico)}</span>${v.label}${v.id === 'panel' && crit ? `<span class="badge b-crit">${crit}</span>` : ''}${v.id === 'carpetas' && nuevos ? `<span class="badge b-high" title="Recibos nuevos por descargar">${nuevos}</span>` : ''}${v.id === 'seguimiento' && pend ? `<span class="badge b-gray">${pend}</span>` : ''}</button>`).join('');
     $('#foot').innerHTML = `Usuario: <b>${E(cfg().usuario)}</b><br>Hoy: <b>${U.fmtDate(L.today())}</b>${cfg().fechaReferencia ? ' (simulada)' : ''}<br>UIT: <b>${U.money(cfg().uit, 0)}</b>`;
     const v = VIEWS.find((x) => x.id === ui.view);
     $('#title').textContent = v.label;
@@ -85,7 +87,7 @@
   function render() {
     renderShell();
     const c = $('#content');
-    const fn = { panel: viewPanel, seguimiento: viewSeguimiento, recibos: viewRecibos, ordenes: viewOrdenes, predicciones: viewPredicciones, conformidades: viewConformidades, config: viewConfig }[ui.view];
+    const fn = { panel: viewPanel, carpetas: viewCarpetas, seguimiento: viewSeguimiento, recibos: viewRecibos, ordenes: viewOrdenes, predicciones: viewPredicciones, conformidades: viewConformidades, config: viewConfig }[ui.view];
     c.innerHTML = fn();
     if (ui.view === 'predicciones') mountChart();
     if (ui.view === 'recibos') mountDropzone($('#dz'));
@@ -101,7 +103,7 @@
     if (a.orden) acts.push(`<button class="btn sm" data-act="open-orden" data-id="${a.orden}">Ver orden</button>`);
     if (a.subir) acts.push(`<button class="btn sm primary" data-act="upload" data-orden="${a.orden}">Subir recibo</button>`);
     if (a.portal) acts.push(`<a class="btn sm" href="${E(a.portal)}" target="_blank" rel="noopener">Portal del proveedor ↗</a>`);
-    return `<div class="alert ${n.cls}"><div class="ico">${a.icon}</div><div><div class="t">${E(a.titulo)}</div><div class="d">${E(a.detalle)}</div><div class="act">${acts.join('')}</div></div><div class="when"><span class="badge ${n.b}">${n.t}</span></div></div>`;
+    return `<div class="alert ${n.cls}"><div class="ico">${ic(a.icon)}</div><div><div class="t">${E(a.titulo)}</div><div class="d">${E(a.detalle)}</div><div class="act">${acts.join('')}</div></div><div class="when"><span class="badge ${n.b}">${n.t}</span></div></div>`;
   }
   function viewPanel() {
     const alerts = L.alertas(); const today = L.today();
@@ -114,19 +116,19 @@
     <div class="grid g4">
       <div class="card kpi"><div class="label">Alertas</div><div class="value" style="color:var(--crit)">${crit} <span class="small muted">críticas</span></div><div class="sub">${high} altas · ${alerts.length} en total</div></div>
       <div class="card kpi"><div class="label">Recibos por pagar</div><div class="value">${pend.length}</div><div class="sub">${U.money(U.sum(pend.map((r) => r.monto)))} en trámite</div></div>
-      <div class="card kpi"><div class="label">Próximo vencimiento</div><div class="value">${next ? U.fmtDate(next.fechaVencimiento).slice(0, 5) : '—'}</div><div class="sub">${next ? `${E(next.numero)} · ${U.diffDays(today, next.fechaVencimiento)} día(s)` : 'Sin pendientes'}</div></div>
+      <div class="card kpi"><div class="label">Próximo vencimiento</div><div class="value">${next ? U.fmtDate(next.fechaVencimiento).slice(0, 5) : '—'}</div><div class="sub">${next ? `${E(next.numero)} · ${next.fechaVencimiento < today ? 'vencido hace' : 'en'} ${Math.abs(U.diffDays(today, next.fechaVencimiento))} día(s)` : 'Sin pendientes'}</div></div>
       <div class="card kpi"><div class="label">Saldo disponible</div><div class="value">${U.money(U.sum(vig.map((o) => L.saldo(o))), 0)}</div><div class="sub">en ${vig.length} órdenes vigentes</div></div>
     </div>
     <div class="grid g-main" style="margin-top:16px">
-      <div class="card"><h2>🔔 Alertas y avisos <span class="muted small">aviso de vencimiento: ${cfg().diasAvisoVencimiento} días antes · <a href="#" data-act="nav" data-view="config">cambiar</a></span></h2>
+      <div class="card"><h2>Alertas y avisos <span class="muted small">aviso de vencimiento: ${cfg().diasAvisoVencimiento} días antes · <a href="#" data-act="nav" data-view="config">cambiar</a></span></h2>
         <div class="alerts">${alerts.length ? alerts.map(alertHtml).join('') : '<div class="callout ok"><b>Todo al día</b>No hay alertas pendientes.</div>'}</div></div>
       <div class="stack">
-        <div class="card"><h2>🧭 Trámites en curso</h2>
+        <div class="card"><h2>Trámites en curso</h2>
           <table class="t compact"><tbody>${pend.map((r) => { const o = L.orden(r.ordenId); const id = L.identificador(r); return `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td><b>${E(id.valor)}</b><div class="small muted">${E(short(o.proveedor, 30))} · ${U.perLabel(r.periodo)}</div></td><td>${badgeEtapa(r)}<div class="small muted" style="margin-top:3px">${E(L.ETAPAS[r.etapa].area)}</div></td><td class="num">${U.money(r.monto)}<div style="margin-top:3px">${badgeVenc(r)}</div></td></tr>`; }).join('') || '<tr><td class="muted">Sin trámites pendientes</td></tr>'}</tbody></table>
         </div>
-        <div class="card"><h2>📥 Próximos recibos a descargar</h2>
+        <div class="card"><h2>Próximos recibos a descargar</h2>
           <table class="t"><tbody>${proximos.map(({ o, nx }) => { const d = U.diffDays(today, nx.fecha); return `<tr><td><b>${E(short(o.proveedor, 30))}</b><div class="small muted">${U.perLabel(nx.periodo)} · ${E(nx.fuente)}</div></td><td class="num">${U.fmtDate(nx.fecha)}<div>${d <= 0 ? `<span class="badge b-high">${d === 0 ? 'Hoy' : `Disponible hace ${-d} d`}</span>` : `<span class="badge b-gray">en ${d} d</span>`}</div></td><td><button class="btn sm" data-act="upload" data-orden="${o.id}">Subir</button></td></tr>`; }).join('')}</tbody></table>
-          <div class="row" style="margin-top:10px"><button class="btn sm" data-act="export-ics">📅 Exportar alertas a Outlook (.ics)</button></div>
+          <div class="row" style="margin-top:10px"><button class="btn sm" data-act="export-ics">Exportar alertas a Outlook (.ics)</button></div>
         </div>
       </div>
     </div>
@@ -166,15 +168,15 @@
     let rs = S.state.recibos.filter((r) => (!f.orden || L.cargos(r).some((c) => c.ordenId === f.orden)) && (!f.etapa || r.etapa === f.etapa || (f.etapa === 'PEND' && r.etapa !== 'PAGADO')));
     if (q) rs = rs.filter((r) => { const o = L.orden(r.ordenId); return (r.numero + ' ' + o.numero + ' ' + L.numerosOrden(r) + ' ' + o.proveedor).toLowerCase().includes(q); });
     rs.sort((a, b) => b.periodo.localeCompare(a.periodo) || a.numero.localeCompare(b.numero));
-    return `<div class="card" style="margin-bottom:16px"><div class="dropzone" id="dz"><div class="big">📄</div><b>Arrastra aquí el PDF del recibo</b> o haz clic para seleccionarlo<div class="small muted" style="margin-top:4px">Se leen automáticamente N° de recibo, suministro, mes facturado, fechas de emisión y vencimiento, monto y próxima facturación. Luego se genera la conformidad.</div></div>
+    return `<div class="card" style="margin-bottom:16px"><div class="dropzone" id="dz"><div class="big">${ic('subir')}</div><b>Arrastra aquí el PDF del recibo</b> o haz clic para seleccionarlo<div class="small muted" style="margin-top:4px">Se leen automáticamente N° de recibo, suministro, mes facturado, fechas de emisión y vencimiento, monto y próxima facturación. Luego se genera la conformidad.</div></div>
       <div class="row" style="margin-top:10px;justify-content:center"><button class="btn sm" data-act="upload-manual">Registrar recibo sin PDF</button></div></div>
     <div class="card"><div class="row" style="margin-bottom:12px">
       <input class="field" style="padding:7px 10px;border:1px solid #cdd6d0;border-radius:7px;min-width:240px" placeholder="Buscar recibo, orden o proveedor…" value="${E(f.q)}" data-filter="q">
-      <select data-filter="orden" style="padding:7px;border:1px solid #cdd6d0;border-radius:7px"><option value="">Todas las órdenes</option>${S.state.ordenes.map((o) => `<option value="${o.id}" ${f.orden === o.id ? 'selected' : ''}>${E(o.numero)} — ${E(short(o.proveedor, 30))}</option>`).join('')}</select>
+      <select data-filter="orden" style="padding:7px;border:1px solid #cdd6d0;border-radius:7px"><option value="">Todas las órdenes</option>${S.state.ordenes.map((o) => `<option value="${o.id}" ${f.orden === o.id ? 'selected' : ''}>${E(o.numero)} — ${E(short(o.proveedor, 30))}${variante(o) ? ` (${variante(o)})` : ''}</option>`).join('')}</select>
       <select data-filter="etapa" style="padding:7px;border:1px solid #cdd6d0;border-radius:7px"><option value="">Todas las etapas</option><option value="PEND" ${f.etapa === 'PEND' ? 'selected' : ''}>Pendientes de pago</option>${Object.entries(L.ETAPAS).map(([k, v]) => `<option value="${k}" ${f.etapa === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
       <span class="muted small">${rs.length} recibo(s)</span></div>
       <div class="table-wrap"><table class="t"><thead><tr><th>Recibo</th><th>Orden</th><th>Proveedor</th><th>Periodo</th><th>Emisión</th><th>Vencimiento</th><th class="right">Monto</th><th>Etapa</th><th>PDF</th></tr></thead><tbody>
-      ${rs.map((r) => { const o = L.orden(r.ordenId); return `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td class="mono"><b>${E(r.numero)}</b></td><td>${E(L.numerosOrden(r))}</td><td>${E(short(o.proveedor, 34))}</td><td>${U.perLabel(r.periodo)}</td><td>${U.fmtDate(r.fechaEmision)}</td><td>${U.fmtDate(r.fechaVencimiento)}<div>${r.etapa !== 'PAGADO' ? badgeVenc(r) : ''}</div></td><td class="num">${U.money(r.monto)}</td><td>${badgeEtapa(r)}</td><td>${r.archivo ? '📎' : '<span class="muted small">—</span>'}</td></tr>`; }).join('')}
+      ${rs.map((r) => { const o = L.orden(r.ordenId); return `<tr class="click" data-act="open-recibo" data-id="${r.id}"><td class="mono"><b>${E(r.numero)}</b></td><td>${E(L.numerosOrden(r))}</td><td>${E(short(o.proveedor, 34))}</td><td>${U.perLabel(r.periodo)}</td><td>${U.fmtDate(r.fechaEmision)}</td><td>${U.fmtDate(r.fechaVencimiento)}<div>${r.etapa !== 'PAGADO' ? badgeVenc(r) : ''}</div></td><td class="num">${U.money(r.monto)}</td><td>${badgeEtapa(r)}</td><td>${r.archivo ? 'Sí' : '<span class="muted small">—</span>'}</td></tr>`; }).join('')}
       </tbody></table></div></div>`;
   }
   function mountDropzone(dz) {
@@ -195,14 +197,14 @@
       const o = L.orden(ordenId);
       const ov = openModal(`<div class="modal-hd"><h2>Subir recibo${o ? ' — ' + E(o.numero) : ''}</h2><button class="x" data-x>×</button></div><div class="modal-bd">
         ${o?.portal ? `<div class="callout info"><b>1. Descarga el recibo</b>Desde el <a href="${E(o.portal)}" target="_blank" rel="noopener">portal del proveedor ↗</a> (suministro ${E(o.suministro)}).</div>` : ''}
-        <div class="dropzone" id="dz2" data-orden="${o ? o.id : ''}"><div class="big">📄</div><b>Arrastra el PDF del recibo</b> o haz clic para elegirlo</div><button class="btn" data-manual>Registrar sin PDF</button></div>`);
+        <div class="dropzone" id="dz2" data-orden="${o ? o.id : ''}"><div class="big">${ic('subir')}</div><b>Arrastra el PDF del recibo</b> o haz clic para elegirlo</div><button class="btn" data-manual>Registrar sin PDF</button></div>`);
       ov.querySelector('[data-x]').onclick = closeModal;
       ov.querySelector('[data-manual]').onclick = () => uploadRecibo({ ordenId, manual: true });
       mountDropzone(ov.querySelector('#dz2'));
       return;
     }
     if (file) {
-      openModal(`<div class="modal-bd" style="align-items:center;padding:40px">⏳ Leyendo ${E(file.name)}…</div>`);
+      openModal(`<div class="modal-bd" style="align-items:center;padding:40px">Leyendo ${E(file.name)}…</div>`);
       try { campos = (await S.pdf.leerRecibo(file)).campos; aviso = Object.keys(campos).length >= 4 ? `<div class="callout ok"><b>Datos leídos del PDF</b>Los campos en verde se extrajeron automáticamente. Revísalos antes de guardar.</div>` : `<div class="callout high"><b>No se reconoció todo el formato</b>Completa los campos faltantes a mano.</div>`; }
       catch (e) { aviso = `<div class="callout high"><b>No se pudo leer el PDF automáticamente</b>${E(e.message)}. Completa los datos a mano; el PDF igual se adjuntará.</div>`; }
     }
@@ -236,7 +238,7 @@
       if (fe && (campos.consumoHasta || fe) > term) prob.push(`La orden venció el ${U.fmtDate(term)}. Requiere ampliación con documento o nueva orden.`);
       const firmas = monto > cfg().uit ? `Ejecutivo de Logística <b style="display:inline">y</b> Gerente de Administración (monto &gt; 1 UIT = ${U.money(cfg().uit)})` : `Ejecutivo de Logística (monto ≤ 1 UIT)`;
       const dv = form.elements.fechaVencimiento.value ? U.diffDays(L.today(), form.elements.fechaVencimiento.value) : null;
-      $('#evalbox').innerHTML = (prob.length ? `<div class="callout crit"><b>No se puede generar la conformidad todavía</b>${prob.join('<br>')}</div>` : `<div class="callout ok"><b>✔ El saldo cubre el recibo</b>Saldo actual ${U.money(saldo)} → después ${U.money(saldo - monto)}. Se generará la conformidad automáticamente.<br>Firma: ${firmas}.</div>`) + (dv != null && dv <= cfg().diasAvisoVencimiento ? `<div class="callout high" style="margin-top:8px"><b>Atención</b>El recibo vence en ${dv} día(s): prioriza este trámite.</div>` : '');
+      $('#evalbox').innerHTML = (prob.length ? `<div class="callout crit"><b>No se puede generar la conformidad todavía</b>${prob.join('<br>')}</div>` : `<div class="callout ok"><b>El saldo cubre el recibo</b>Saldo actual ${U.money(saldo)} → después ${U.money(saldo - monto)}. Se generará la conformidad automáticamente.<br>Firma: ${firmas}.</div>`) + (dv != null && dv <= cfg().diasAvisoVencimiento ? `<div class="callout high" style="margin-top:8px"><b>Atención</b>El recibo vence en ${dv} día(s): prioriza este trámite.</div>` : '');
     };
     form.addEventListener('input', evalPreview); evalPreview();
     ov.querySelector('[data-ok]').onclick = async () => {
@@ -249,8 +251,9 @@
       if (file) { try { r.archivo = await S.store.putFile(file); } catch (e) { toast('No se pudo guardar el PDF: ' + e.message); } }
       S.state.recibos.push(r);
       const ev = L.procesarNuevo(r); save(); closeModal();
-      toast(ev.ok ? '✔ Recibo registrado y conformidad generada automáticamente.' : '⚠ Recibo registrado, pero requiere gestión: ' + ev.motivos.map((m) => m.tipo === 'SALDO' ? 'saldo insuficiente' : 'orden vencida').join(' y '), 5000);
-      ui.drawer = { type: 'recibo', id: r.id }; render();
+      toast(ev.ok ? 'Recibo registrado y conformidad generada automáticamente.' : 'Recibo registrado, pero requiere gestión: ' + ev.motivos.map((m) => m.tipo === 'SALDO' ? 'saldo insuficiente' : 'orden vencida').join(' y '), 5000);
+      if (ui.view === 'carpetas') ui.carpeta = { id: r.ordenId }; else ui.drawer = { type: 'recibo', id: r.id };
+      render();
     };
   }
 
@@ -281,11 +284,11 @@
       <div class="card">${stepper(r)}
         ${r.etapa === 'BLOQUEADO' ? `<div class="callout crit"><b>No se puede elaborar la conformidad</b>${(r.motivos || []).map((m) => E(m.texto)).join('<br>')}<br><br>Opciones: registrar un <b style="display:inline">monto adicional (PBS)</b>, una <b style="display:inline">ampliación con documento</b> si la orden venció, o asignar el recibo a una <b style="display:inline">nueva orden</b>. Revisa la recomendación en la orden.</div>` : ''}
         ${r.etapa === 'OBSERVADO' ? `<div class="callout high"><b>Observación de Recepción</b>${E(r.observacion || '')}</div>` : ''}
-        ${r.etapa === 'EN_FIRMA' ? `<div class="callout info"><b>Firmas requeridas (${g ? 'monto > 1 UIT' : 'monto ≤ 1 UIT'})</b>Ejecutivo de Logística: ${r.firmas?.ejecutivo ? '✔ ' + U.fmtDate(r.firmas.ejecutivo) : '⏳ pendiente'}${g ? `<br>Gerente de Administración: ${r.firmas?.gerente && r.firmas.gerente !== 'NA' ? '✔ ' + U.fmtDate(r.firmas.gerente) : '⏳ pendiente'}` : ''}</div>` : ''}
+        ${r.etapa === 'EN_FIRMA' ? `<div class="callout info"><b>Firmas requeridas (${g ? 'monto > 1 UIT' : 'monto ≤ 1 UIT'})</b>Ejecutivo de Logística: ${r.firmas?.ejecutivo ? '' + U.fmtDate(r.firmas.ejecutivo) : 'pendiente'}${g ? `<br>Gerente de Administración: ${r.firmas?.gerente && r.firmas.gerente !== 'NA' ? '' + U.fmtDate(r.firmas.gerente) : 'pendiente'}` : ''}</div>` : ''}
         ${r.porConfirmar ? `<div class="callout high"><b>Confirma la etapa actual</b>El recibo se importó de tus carpetas. Usa "Actualizar etapa" para indicar si ya se firmó, se envió o se pagó.</div>` : ''}
         ${r.cargoNota ? `<div class="callout info"><b>Pago con otra orden</b>${E(r.cargoNota)}</div>` : ''}
         <div class="row" style="margin-top:12px">${r.etapa !== 'BLOQUEADO' ? `<button class="btn ${r.porConfirmar ? 'primary' : ''}" data-act="rec-etapa" data-id="${r.id}">Actualizar etapa</button>` : ''}${acts.map((a) => `<button class="btn ${a.primary ? 'primary' : a.danger ? 'danger' : ''}" data-act="rec-act" data-id="${r.id}" data-a="${a.id}">${E(a.label)}</button>`).join('')}
-          ${['EN_FIRMA', 'FIRMADA', 'OBSERVADO'].includes(r.etapa) ? `<button class="btn" data-act="rec-mail" data-id="${r.id}">✉ Preparar correo</button>` : ''}</div>
+          ${r.etapa !== 'BLOQUEADO' ? `<button class="btn" data-act="rec-mail" data-id="${r.id}">Enviar por correo</button>` : ''}</div>
       </div>
       <div class="grid g2">
         <div class="card"><h2>Recibo</h2><dl class="kv">
@@ -302,13 +305,13 @@
           ${exc ? `<dt>Se paga con</dt><dd>${cargos.map((c) => { const x = L.orden(c.ordenId); return `<a href="#" data-act="open-orden" data-id="${c.ordenId}">${E(x ? x.numero : '—')}</a>: ${U.money(c.monto)}`; }).join('<br>')}</dd>` : ''}
         </dl></div>
       </div>
-      <div class="card"><h2>📂 Expediente: los 3 documentos</h2><div class="docs">
-        <div class="doc"><div class="dt">1. Recibo del servicio</div>${r.archivo ? `<div class="muted">📎 ${E(r.archivo.nombre)}</div><button class="btn sm" data-act="file-open" ${fileAttr(r.archivo)}>Ver PDF</button>` : '<div class="muted">Registrado sin PDF</div>'}<button class="btn sm" data-act="rec-attach" data-id="${r.id}">${r.archivo ? 'Reemplazar' : 'Adjuntar'} PDF</button></div>
+      <div class="card"><h2>Expediente: los 3 documentos</h2><div class="docs">
+        <div class="doc"><div class="dt">1. Recibo del servicio</div>${r.archivo ? `<div class="muted">${E(r.archivo.nombre)}</div><button class="btn sm" data-act="file-open" ${fileAttr(r.archivo)}>Ver PDF</button>` : '<div class="muted">Registrado sin PDF</div>'}<button class="btn sm" data-act="rec-attach" data-id="${r.id}">${r.archivo ? 'Reemplazar' : 'Adjuntar'} PDF</button></div>
         <div class="doc"><div class="dt">2. Conformidad</div>${conf ? `<div class="muted">Generada ${U.fmtDate(r.conformidad.fecha)} · ${r.firmas && r.firmas.ejecutivo ? 'firmada' : 'sin firmar'}</div>${cargos.map((c) => `<button class="btn sm primary" data-act="conf-view" data-id="${r.id}" data-orden="${c.ordenId}">Ver / imprimir${cargos.length > 1 ? ' ' + E(L.orden(c.ordenId)?.numero || '') : ''}</button>`).join('')}` : '<div class="muted">Pendiente — se genera cuando el saldo cubre y la orden está vigente</div>'}${r.conformidadFirmada ? `<button class="btn sm" data-act="file-open" ${fileAttr(r.conformidadFirmada)}>Ver firmada</button>` : conf ? `<button class="btn sm" data-act="conf-attach" data-id="${r.id}">Adjuntar firmada</button>` : ''}</div>
         <div class="doc"><div class="dt">3. Orden de servicio</div><div class="muted">${E(o.numero)} · PBS ${E(o.pbs)}</div>${o.archivo ? `<button class="btn sm" data-act="file-open" ${fileAttr(o.archivo)}>Ver PDF</button>` : `<button class="btn sm" data-act="orden-attach" data-id="${o.id}">Adjuntar PDF</button>`}</div>
       </div></div>
       <div class="card"><h2>Historial</h2><ul class="timeline">${(r.historial || []).slice().reverse().map((h) => `<li class="${L.ETAPAS[h.etapa]?.bad ? 'bad' : ''}"><b>${U.fmtDate(h.fecha)}</b> · ${E(L.ETAPAS[h.etapa]?.label || h.etapa)} <span class="muted">— ${E(h.usuario)}</span><div class="muted">${E(h.nota)}</div></li>`).join('')}</ul>
-        <div class="row" style="margin-top:12px"><button class="btn sm" data-act="rec-undo" data-id="${r.id}">↶ Deshacer último paso</button><button class="btn sm ghost" style="color:var(--crit)" data-act="rec-delete" data-id="${r.id}">Eliminar recibo</button></div></div>
+        <div class="row" style="margin-top:12px"><button class="btn sm" data-act="rec-undo" data-id="${r.id}">Deshacer último paso</button><button class="btn sm ghost" style="color:var(--crit)" data-act="rec-delete" data-id="${r.id}">Eliminar recibo</button></div></div>
     </div>`;
   }
 
@@ -330,7 +333,7 @@
           <button class="btn primary" data-act="upload" data-orden="${o.id}">Subir recibo</button>
           <button class="btn" data-act="orden-adicional" data-id="${o.id}">+ Monto adicional (PBS)</button>
           <button class="btn" data-act="orden-ampliacion" data-id="${o.id}">Ampliación</button>
-          <button class="btn" data-act="pred-orden" data-id="${o.id}">📈 Predicción</button>
+          <button class="btn" data-act="pred-orden" data-id="${o.id}">Predicción</button>
           <button class="btn" data-act="orden-edit" data-id="${o.id}">Editar</button>
           ${o.portal ? `<a class="btn" href="${E(o.portal)}" target="_blank" rel="noopener">Portal ↗</a>` : ''}
           ${o.estado !== 'CERRADA' ? `<button class="btn ghost" data-act="orden-close" data-id="${o.id}">Cerrar orden</button>` : ''}
@@ -344,36 +347,166 @@
         ${o.adicionales.map((a) => `<li><b>${U.fmtDate(a.fecha)}</b> · Monto adicional ${U.money(+a.monto)} (PBS ${E(a.pbs)})<div class="muted">${E(a.alcance || '')} ${E(a.nota || '')}</div></li>`).join('')}
         ${o.ampliaciones.map((a) => `<li><b>${U.fmtDate(a.fecha)}</b> · Ampliación hasta ${U.fmtDate(a.nuevaFechaTermino)}${+a.monto ? ' + ' + U.money(+a.monto) : ''} (doc. ${E(a.documento)})<div class="muted">${E(a.nota || '')}</div></li>`).join('')}
       </ul></div>` : ''}
-      <div class="card"><h2>Datos</h2><dl class="kv"><dt>Suministro / cuenta</dt><dd>${E(o.suministro)}</dd><dt>Tipo</dt><dd>${E(o.tipo)}</dd><dt>Sede</dt><dd>${E(o.sede || '—')}</dd><dt>Emitida</dt><dd>${U.fmtDate(o.fecha)}</dd><dt>Cantidad × unitario</dt><dd>${o.cantidad} × ${U.money(o.unitario)}</dd><dt>Forma de pago</dt><dd>${E(o.formaPago || '—')}</dd><dt>PDF</dt><dd>${o.archivo ? `<a href="#" data-act="file-open" ${fileAttr(o.archivo)}>${E(o.archivo.nombre)}</a>` : `<a href="#" data-act="orden-attach" data-id="${o.id}">Adjuntar</a>`}</dd></dl>
+      <div class="card"><h2>Datos</h2><dl class="kv"><dt>Suministro / cuenta</dt><dd>${E(o.suministro)}</dd><dt>Cuenta cargo</dt><dd>${cuentaHtml(o)}</dd><dt>Tipo</dt><dd>${E(o.tipo)}</dd><dt>Sede</dt><dd>${E(o.sede || '—')}</dd><dt>Emitida</dt><dd>${U.fmtDate(o.fecha)}</dd><dt>Cantidad × unitario</dt><dd>${o.cantidad} × ${U.money(o.unitario)}</dd><dt>Forma de pago</dt><dd>${E(o.formaPago || '—')}</dd><dt>PDF</dt><dd>${o.archivo ? `<a href="#" data-act="file-open" ${fileAttr(o.archivo)}>${E(o.archivo.nombre)}</a>` : `<a href="#" data-act="orden-attach" data-id="${o.id}">Adjuntar</a>`}</dd></dl>
         <div class="row" style="margin-top:12px"><button class="btn sm ghost" style="color:var(--crit)" data-act="orden-delete" data-id="${o.id}">Eliminar orden</button></div></div>
     </div>`;
   }
+  // Indica si la opción se tramita solo con PBS o si además necesita CDP (cuando cubre meses de otro año).
+  function tramiteHtml(op, anio) {
+    if (!op.tramite) return '';
+    const det = Object.keys(op.anios).sort().map((y) => `${y}: ${U.money(op.anios[y], 0)}${+y > anio ? ' (CDP)' : ' (PBS)'}`).join(' · ');
+    return `<div class="row" style="gap:6px;margin:2px 0 4px"><span class="badge ${op.cdp ? 'b-high' : 'b-info'}">${E(op.tramite)}</span>${op.cdp && det ? `<span class="small muted">${det}</span>` : ''}</div>`;
+  }
   function recomendacionHtml(o, rec) {
     const opts = Object.entries(rec.opciones);
-    return `<div class="card"><h2>🧠 ¿Qué conviene hacer? <span class="muted small">según la predicción (${E(rec.fc.method)})</span></h2>
+    return `<div class="card"><h2>¿Qué conviene hacer? <span class="muted small">según la predicción (${E(rec.fc.method)})</span></h2>
       <div class="callout ${rec.nivel === 'crit' ? 'crit' : rec.nivel === 'high' ? 'high' : 'ok'}" style="margin-bottom:12px">${E(rec.resumen)}</div>
-      ${opts.length ? `<div class="grid g2">${opts.map(([k, op]) => { const isRec = rec.recs.includes(k); return `<div class="doc" style="${isRec ? 'border-color:var(--pp-green-2);box-shadow:0 0 0 2px rgba(45,106,62,.15)' : ''}">
+      ${opts.some(([, op]) => op.cdp) ? `<div class="small muted" style="margin-bottom:10px">PBS: pide el monto con cargo al presupuesto del año en curso. Si el pedido cubre recibos de un año siguiente, esa parte necesita además el CDP (certificado de disponibilidad presupuestal) de ese año.</div>` : ''}
+      ${opts.length ? `<div class="grid g2">${opts.map(([k, op]) => { const isRec = rec.recs.includes(k); return `<div class="doc" style="${isRec ? 'border-color:var(--pp-green)' : ''}">
         <div class="row" style="justify-content:space-between"><div class="dt">${E(op.titulo)}</div>${isRec ? `<span class="badge b-ok">Recomendado${rec.recs.length > 1 ? ' ' + (rec.recs.indexOf(k) + 1) : ''}</span>` : ''}</div>
-        <div style="font-size:18px;font-weight:700">${U.money(op.monto, 0)}</div><div class="muted">${E(op.detalle)}</div>
+        <div style="font-size:18px;font-weight:700">${U.money(op.monto, 0)}</div>${tramiteHtml(op, rec.anio)}<div class="muted">${E(op.detalle)}</div>
         <div><button class="btn sm ${isRec ? 'primary' : ''}" data-act="${k === 'AMPLIACION' ? 'orden-ampliacion' : k === 'ANUAL' ? 'pbs-anual' : 'orden-adicional'}" data-id="${o.id}" data-monto="${op.monto}" data-alcance="${E(op.titulo)}">${k === 'ANUAL' ? 'Preparar PBS anual' : k === 'AMPLIACION' ? 'Registrar ampliación' : 'Registrar PBS adicional'}</button></div></div>`; }).join('')}</div>` : ''}
     </div>`;
   }
 
+  /* ---------- Mis carpetas (orden → mes → 3 documentos) ---------- */
+  const ICO_TIPO = { 'Energía eléctrica': ['foco', 'Luz'], 'Agua y desagüe': ['gota', 'Agua'], Telecomunicaciones: ['senal', 'Internet / telefonía'], Gas: ['llama', 'Gas'] };
+  // Distingue órdenes del mismo proveedor y tipo (p. ej. las dos de Electronoroeste en Talara).
+  const variante = (o) => (/contraincendios/i.test(o.servicio) ? 'Contraincendios' : /aire acondicionado/i.test(o.servicio) ? 'Aire acondicionado' : '');
+  function nombreCarpeta(o) {
+    const sede = (o.sede || '').replace(/^Oficina (Descentralizada de|de Enlace( de)?) /i, '').replace(/^Oficina /i, '');
+    return `${(ICO_TIPO[o.tipo] || ['', o.tipo || 'Servicio'])[1]}${sede ? ' — ' + sede : ''}${variante(o) ? ` (${variante(o)})` : ''}`;
+  }
+  const claseTipo = (o) => ({ 'Energía eléctrica': 't-luz', 'Agua y desagüe': 't-agua' }[o.tipo] || 't-otro');
+  const icoTipo = (o) => ic((ICO_TIPO[o.tipo] || ['documento'])[0]);
+  // Número que la carpeta tiene en la unidad compartida ("5.1. CJ-0423-2026 …"), para respetar el mismo orden.
+  const numCarpeta = (o) => (o.archivo?.ruta || '').match(/\/(\d+(?:\.\d+)*)\.?\s+[A-Z]{2}-\d+/)?.[1] || '';
+  function cmpCarpeta(a, b) {
+    const x = numCarpeta(a), y = numCarpeta(b);
+    if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1) || a.numero.localeCompare(b.numero);
+    return x.localeCompare(y, undefined, { numeric: true });
+  }
+  // Mes de la carpeta donde está el PDF ("9. DICIEMBRE 2026"): puede diferir del mes facturado (p. ej. Luz del Sur archiva el consumo de Nov en Diciembre).
+  function dirMes(r) {
+    const p = (r.archivo?.ruta || '').split('/'); const dir = p.at(-2) || '';
+    const x = dir.match(/^(?:(\d+)\.?\s*)?(ene|feb|mar|abr|may|jun|jul|ago|se[pt]|oct|nov|dic)/i); if (!x) return null;
+    const mm = U.MESES.findIndex((k) => k.toLowerCase() === x[2].toLowerCase().replace('sep', 'set')) + 1;
+    const dif = ((mm - +r.periodo.slice(5) + 18) % 12) - 6;
+    return { dir, padre: p.at(-3) || '', n: x[1] ? +x[1] : 0, dif, mes: U.addMonths(r.periodo, dif) };
+  }
+  // Meses de la orden, del más reciente al más antiguo. Incluye los recibos propios aunque se hayan pagado con otra orden, y los de otras órdenes cargados a esta.
+  function mesesCarpeta(o) {
+    const rs = S.state.recibos.filter((r) => r.ordenId === o.id || L.cargos(r).some((c) => c.ordenId === o.id))
+      .sort((a, b) => a.periodo.localeCompare(b.periodo) || a.numero.localeCompare(b.numero));
+    const grupos = []; const resto = []; let dif = 0;
+    rs.forEach((r) => {
+      const d = dirMes(r); if (!d || r.ordenId !== o.id || !d.padre.includes(o.numero)) { resto.push([r, d]); return; }
+      dif = d.dif; let g = grupos.find((x) => x.dir === d.dir);
+      if (!g) grupos.push(g = { dir: d.dir, n: d.n, mes: d.mes, rs: [] });
+      g.rs.push(r);
+    });
+    resto.forEach(([r, d]) => {
+      const mes = d ? d.mes : U.addMonths(r.periodo, dif); let g = grupos.find((x) => x.mes === mes);
+      if (!g) grupos.push(g = { n: 0, mes, rs: [] });
+      g.rs.push(r);
+    });
+    grupos.sort((a, b) => a.mes.localeCompare(b.mes) || a.n - b.n);
+    grupos.forEach((g, i) => {
+      if (!g.n) g.n = (grupos[i - 1]?.n || 0) + 1;
+      g.key = g.mes + '_' + i;
+      g.monto = U.sum(g.rs.map((r) => L.cargoEn(r, o.id)));
+      g.ajeno = g.rs.every((r) => !L.cargoEn(r, o.id)); // se paga con otra orden: no afecta a esta
+      g.label = g.dir ? (/^\d/.test(g.dir) ? '' : g.n + '. ') + g.dir + (/\d{4}/.test(g.dir) ? '' : ' ' + g.mes.slice(0, 4)) : `${g.n}. ${U.perLong(g.mes).toUpperCase()}`;
+    });
+    return Object.assign(grupos.reverse(), { dif });
+  }
+  const tieneConf = (r) => !!(r.conformidadFirmada || (r.conformidad && r.etapa !== 'BLOQUEADO'));
+  const estadoRec = (r) => (r.etapa === 'PAGADO' ? badgeVenc(r) : `${badgeEtapa(r)} ${badgeVenc(r)}`);
+  function viewCarpetas() {
+    const o = ui.carpeta && L.orden(ui.carpeta.id);
+    if (o) return carpetaOrden(o);
+    ui.carpeta = null;
+    const vig = S.state.ordenes.filter((x) => x.estado !== 'CERRADA').sort(cmpCarpeta);
+    const anio = (x) => x.numero.match(/(\d{4})$/)?.[1] || x.fecha.slice(0, 4);
+    const cerr = S.state.ordenes.filter((x) => x.estado === 'CERRADA').sort((a, b) => anio(b).localeCompare(anio(a)) || nombreCarpeta(a).localeCompare(nombreCarpeta(b)) || b.fecha.localeCompare(a.fecha));
+    const anios = [...new Set(cerr.map(anio))];
+    return `<div class="row" style="margin-bottom:14px"><span class="muted">Entra a una orden para ver sus meses; cada mes tiene su recibo, su conformidad y su orden.</span><button class="btn" style="margin-left:auto" data-act="orden-new">${ic('mas')} Nueva carpeta (orden)</button></div>
+    <div class="folders">${vig.map(carpetaCard).join('') || '<div class="card muted">No hay órdenes vigentes.</div>'}</div>
+    ${cerr.length ? `<div style="margin-top:24px"><button class="btn" data-act="carpetas-cerradas" aria-expanded="${!!ui.verCerradas}">${ic(ui.verCerradas ? 'abajo' : 'der')} Órdenes cerradas y años anteriores (${cerr.length})</button></div>` : ''}
+    ${ui.verCerradas ? anios.map((a) => `<h2 class="folders-hd">${E(a)}</h2><div class="folders">${cerr.filter((x) => anio(x) === a).map(carpetaCard).join('')}</div>`).join('') : ''}`;
+  }
+  function carpetaCard(o) {
+    const ms = mesesCarpeta(o); const ult = ms.find((m) => !m.ajeno); const r = ult?.rs.at(-1); const cerrada = o.estado === 'CERRADA';
+    const pend = ms.filter((m) => !m.ajeno).flatMap((m) => m.rs).filter((x) => x.etapa !== 'PAGADO').length; const n = cerrada ? '' : numCarpeta(o);
+    const nx = L.proximoRecibo(o); const nuevo = nx && !nx.fueraDeOrden && nx.fecha <= L.today(); const otro = ms[0]?.ajeno && ms[0];
+    return `<button class="folder ${cerrada ? 'closed' : claseTipo(o)}" data-act="carpeta" data-id="${o.id}">
+      <span class="f-hd"><span class="f-ico">${icoTipo(o)}</span><span class="f-t">${n ? `${E(n)}. ` : ''}${E(nombreCarpeta(o))}</span></span>
+      <span class="f-bd"><span class="f-s"><b>${E(o.numero)}</b> · ${E(short(o.proveedor, 34))}</span>
+        ${r ? `<span class="f-l"><span>${U.perLong(ult.mes)}</span><b class="num">${U.money(ult.monto)}</b></span>` : '<span class="muted">Aún no tiene recibos</span>'}
+        ${cerrada ? '' : `<span class="f-l f-s"><span>Saldo de la orden</span><span class="num">${U.money(L.saldo(o))}</span></span>`}
+        <span class="f-est">${r ? estadoRec(r) : ''}${pend > (r && r.etapa !== 'PAGADO' ? 1 : 0) ? `<span class="badge b-gray">${pend} por pagar</span>` : ''}${nuevo ? '<span class="badge b-high">Nuevo recibo por descargar</span>' : ''}</span>
+        ${otro ? `<span class="f-s">${U.perLong(otro.mes)} se paga con ${E(L.numerosOrden(otro.rs[0]))}</span>` : ''}
+        <span class="f-s f-pie">${ms.length} mes(es)</span></span></button>`;
+  }
+  function carpetaOrden(o) {
+    const ms = mesesCarpeta(o); const est = L.estadoOrden(o); const nx = L.proximoRecibo(o); const cerrada = o.estado === 'CERRADA';
+    const ult = ms.find((m) => !m.ajeno);
+    const abiertos = ui.carpeta.abiertos || (ui.carpeta.abiertos = new Set(ult ? [ult.key] : []));
+    return `<div class="row crumbs"><button class="btn sm" data-act="carpeta">← Todas las carpetas</button><span class="muted">/</span><b>${E(o.numero)}</b></div>
+    <div class="card carp-hd ${cerrada ? '' : claseTipo(o)}" style="margin-bottom:16px"><div class="row" style="align-items:flex-start">
+      <span class="f-ico">${icoTipo(o)}</span>
+      <div style="flex:1;min-width:240px"><div class="f-t">${E(nombreCarpeta(o))} <span class="badge ${est.cls}">${est.label}</span></div>
+        <div class="small muted" style="margin-top:3px">${E(o.numero)} · ${E(o.proveedor)} · suministro ${E(o.suministro)}</div>
+        <div class="small" style="margin-top:6px">Vigencia ${U.fmtDate(o.inicio)} – ${U.fmtDate(L.terminoActual(o))} · Saldo <b>${U.money(L.saldo(o))}</b></div></div>
+      <div class="row">${o.archivo ? `<button class="btn" data-act="file-open" ${fileAttr(o.archivo)}>Ver orden (PDF)</button>` : `<button class="btn" data-act="orden-attach" data-id="${o.id}">Adjuntar orden (PDF)</button>`}
+        <button class="btn" data-act="open-orden" data-id="${o.id}">Detalle y saldo</button>${cerrada ? '' : `<button class="btn primary" data-act="upload" data-orden="${o.id}">Subir recibo</button>`}</div></div>
+    </div>
+    <div class="months">${nx ? mesSiguiente(o, nx, ms) : ''}${ms.map((m) => { const ab = abiertos.has(m.key); return `<section class="month ${ab ? 'open' : ''}">
+      <button class="month-hd" data-act="carpeta-mes" data-per="${m.key}" aria-expanded="${ab}"><span class="m-ico">${ic(ab ? 'abierta' : 'carpeta')}</span><span class="m-t">${E(m.label)}</span>${m === ult ? '<span class="badge b-info">Último recibo</span>' : ''}<span class="m-r">${m.ajeno ? `<span class="muted small">Se paga con ${E(L.numerosOrden(m.rs[0]))}; no descuenta saldo aquí</span>` : m.rs.length === 1 ? estadoRec(m.rs[0]) : `<span class="badge b-gray">${m.rs.length} recibos</span>`}<b class="num">${m.ajeno ? '—' : U.money(m.monto)}</b></span></button>
+      ${ab ? `<div class="month-bd">${m.rs.map((r) => carpetaRecibo(r, o, m)).join('')}</div>` : ''}</section>`; }).join('') || '<div class="card muted">Esta orden aún no tiene recibos.</div>'}</div>`;
+  }
+  // La carpeta del mes que sigue: se crea sola al subir el recibo.
+  function mesSiguiente(o, nx, ms) {
+    const mes = U.perLong(U.addMonths(nx.periodo, ms.dif));
+    if (nx.fueraDeOrden) return `<section class="month next"><div class="month-hd"><span class="m-ico">${ic('mas')}</span><span>El recibo de <b>${mes}</b> ya no entra en la vigencia de esta orden: necesita una ampliación o una orden nueva.</span><span class="m-r"><button class="btn sm" data-act="orden-ampliacion" data-id="${o.id}">Registrar ampliación</button><button class="btn sm" data-act="orden-new">Nueva orden</button></span></div></section>`;
+    const ya = nx.fecha <= L.today();
+    return `<section class="month next"><div class="month-hd"><span class="m-ico">${ic('mas')}</span><span class="m-t">${(ms[0]?.n || 0) + 1}. ${mes.toUpperCase()}</span><span class="muted small">${ya ? 'El recibo debería estar disponible desde el' : 'El recibo saldría aprox. el'} ${U.fmtDate(nx.fecha)}. Al subirlo se crea esta carpeta.</span>
+      <span class="m-r">${ya ? '<span class="badge b-high">Por descargar</span>' : ''}${o.portal ? `<a class="btn sm" href="${E(o.portal)}" target="_blank" rel="noopener">Portal del proveedor</a>` : ''}<button class="btn sm primary" data-act="upload" data-orden="${o.id}">Subir recibo</button></span></div></section>`;
+  }
+  function carpetaRecibo(r, o, m) {
+    const varios = m.rs.length > 1;
+    const cargos = L.cargos(r); const ords = L.ordenesDe(r); const otra = cargos.length > 1 || cargos[0].ordenId !== o.id || r.ordenId !== o.id;
+    const generadas = r.conformidad && r.etapa !== 'BLOQUEADO' && (!r.conformidadFirmada || cargos.length > 1);
+    const doc = (ok, titulo, detalle, botones) => `<div class="doc ${ok ? 'has' : 'miss'}"><div class="dt">${ic(ok ? 'listo' : 'vacio')} ${titulo}</div><div class="muted f-name">${detalle}</div><div class="row" style="gap:6px;margin-top:auto">${botones}</div></div>`;
+    const ordOk = ords.length > 0 && ords.every((x) => x.archivo);
+    return `<div class="m-rec"><div class="row small" style="margin-bottom:10px"><span>Recibo <b class="mono">${E(r.numero)}</b></span>${varios ? `<b>${U.money(r.monto)}</b>${estadoRec(r)}` : ''}<span class="muted">Emitido ${U.fmtDate(r.fechaEmision)} · Vence ${U.fmtDate(r.fechaVencimiento)}${m.mes !== r.periodo ? ` · Mes facturado: ${U.perLong(r.periodo)}` : ''}</span><span class="row" style="margin-left:auto;gap:6px"><button class="btn sm" data-act="rec-mail" data-id="${r.id}">${ic('sobre')} Enviar por correo</button><button class="btn sm" data-act="open-recibo" data-id="${r.id}">Ver trámite</button></span></div>
+      ${otra ? `<div class="callout info" style="margin-bottom:10px"><b>${r.etapa === 'PAGADO' ? 'Se pagó con' : 'Se paga con'}: ${E(cargos.map((c) => `${L.orden(c.ordenId)?.numero || '—'} (${U.money(c.monto)})`).join(' + '))}</b>${E(r.cargoNota || '')}</div>` : ''}
+      <div class="docs">
+        ${doc(!!r.archivo, '1. Recibo', r.archivo ? E(r.archivo.nombre) : 'Falta el PDF', r.archivo ? `<button class="btn sm primary" data-act="file-open" ${fileAttr(r.archivo)}>Ver PDF</button>` : `<button class="btn sm" data-act="rec-attach" data-id="${r.id}">Adjuntar PDF</button>`)}
+        ${doc(tieneConf(r), '2. Conformidad', r.conformidadFirmada ? E(r.conformidadFirmada.nombre) : tieneConf(r) ? 'Generada por el sistema' : 'Pendiente', (r.conformidadFirmada ? `<button class="btn sm primary" data-act="file-open" ${fileAttr(r.conformidadFirmada)}>Ver PDF</button>` : '')
+          + (generadas ? cargos.map((c) => `<button class="btn sm ${r.conformidadFirmada ? '' : 'primary'}" data-act="conf-view" data-id="${r.id}" data-orden="${c.ordenId}">${cargos.length > 1 ? 'Generada ' + E(L.orden(c.ordenId)?.numero || '') : 'Ver / imprimir'}</button>`).join('') : '')
+          + (r.conformidadFirmada || r.etapa === 'BLOQUEADO' ? '' : `<button class="btn sm" data-act="conf-attach" data-id="${r.id}">Adjuntar PDF</button>`))}
+        ${doc(ordOk, '3. Orden de servicio', E(ords.map((x) => x.numero).join(' + ')), ords.map((x) => (x.archivo ? `<button class="btn sm primary" data-act="file-open" ${fileAttr(x.archivo)}>Ver PDF${ords.length > 1 ? ' ' + E(x.numero) : ''}</button>` : `<button class="btn sm" data-act="orden-attach" data-id="${x.id}">Adjuntar PDF${ords.length > 1 ? ' ' + E(x.numero) : ''}</button>`)).join(''))}
+      </div></div>`;
+  }
+
+  const cuentaHtml = (o) => { const c = L.cuentaCargo(o); return c.valor ? `<span class="mono">${E(c.valor)}</span>${c.sugerida ? ' <span class="small muted">(sugerida, confírmala en Editar)</span>' : ''}` : '<span class="muted">Sin registrar (Editar)</span>'; };
   /* ---------- Órdenes ---------- */
   function viewOrdenes() {
     const os = [...S.state.ordenes].sort((a, b) => (a.estado === 'CERRADA') - (b.estado === 'CERRADA') || b.fecha.localeCompare(a.fecha));
     return `<div class="row" style="margin-bottom:14px"><button class="btn primary" data-act="orden-new">+ Registrar orden de servicio</button><span class="muted small">El monto contratado se solicita en SIGAF; aquí se registra la orden para controlar saldo y vigencia.</span></div>
     <div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Orden</th><th>PBS</th><th>Proveedor / servicio</th><th>Suministro</th><th>Vigencia</th><th class="right">Contratado</th><th class="right">Facturado</th><th class="right">Saldo</th><th>Estado</th></tr></thead><tbody>
-    ${os.map((o) => { const c = L.contratado(o), f = L.facturado(o), est = L.estadoOrden(o); return `<tr class="click" data-act="open-orden" data-id="${o.id}"><td><b>${E(o.numero)}</b></td><td>${E(o.pbs)}</td><td>${E(short(o.proveedor, 34))}<div class="small muted">${E(short(o.servicio, 60))}</div></td><td>${E(o.suministro)}</td><td class="small">${U.fmtDate(o.inicio)} – ${U.fmtDate(L.terminoActual(o))}</td><td class="num">${U.money(c)}</td><td class="num">${U.money(f)}</td><td class="num"><b>${U.money(c - f)}</b><div class="bar" style="margin-top:4px;width:90px;margin-left:auto"><span style="width:${Math.min(100, (f / c) * 100)}%"></span></div></td><td><span class="badge ${est.cls}">${est.label}</span></td></tr>`; }).join('')}
+    ${os.map((o) => { const c = L.contratado(o), f = L.facturado(o), est = L.estadoOrden(o); return `<tr class="click" data-act="open-orden" data-id="${o.id}"><td><b>${E(o.numero)}</b></td><td>${E(o.pbs)}${L.cuentaCargo(o).valor ? `<div class="small muted mono">${E(L.cuentaCargo(o).valor)}</div>` : ''}</td><td>${E(short(o.proveedor, 34))}<div class="small muted">${E(short(o.servicio, 60))}</div></td><td>${E(o.suministro)}</td><td class="small">${U.fmtDate(o.inicio)} – ${U.fmtDate(L.terminoActual(o))}</td><td class="num">${U.money(c)}</td><td class="num">${U.money(f)}</td><td class="num"><b>${U.money(c - f)}</b><div class="bar" style="margin-top:4px;width:90px;margin-left:auto"><span style="width:${Math.min(100, (f / c) * 100)}%"></span></div></td><td><span class="badge ${est.cls}">${est.label}</span></td></tr>`; }).join('')}
     </tbody></table></div></div>`;
   }
   async function ordenForm(o) {
     const isNew = !o; let parsed = {}; let archivo = null;
-    const base = o || { numero: '', pbs: '', proveedor: '', ruc: '', servicio: '', suministro: '', tipo: 'Energía eléctrica', unidad: 'kWh', sede: '', montoContratado: '', cantidad: 12, unitario: '', fecha: L.today(), inicio: L.today(), termino: U.addDays(U.addMonthsDate(L.today(), 12), -1), formaPago: '10 días de presentado el Comprobante de Pago', portal: '', diaFacturacion: '' };
+    const base = o || { numero: '', pbs: '', cuentaCargo: '', proveedor: '', ruc: '', servicio: '', suministro: '', tipo: 'Energía eléctrica', unidad: 'kWh', sede: '', montoContratado: '', cantidad: 12, unitario: '', fecha: L.today(), inicio: L.today(), termino: U.addDays(U.addMonthsDate(L.today(), 12), -1), formaPago: '10 días de presentado el Comprobante de Pago', portal: '', diaFacturacion: '' };
     const build = () => {
       const v = { ...base, ...parsed }; const P = (k) => (parsed[k] != null ? { parsed: true } : {});
       return [
         { name: 'numero', label: 'N° de orden', value: v.numero, required: true, ...P('numero') }, { name: 'pbs', label: 'N° PBS', value: v.pbs, ...P('pbs') },
+        { name: 'cuentaCargo', label: 'Cuenta cargo', value: v.cuentaCargo || L.cuentaCargo(v).valor, ...P('cuentaCargo'), hint: 'Combinación contable de SIGAF, p. ej. 01.183.983610.00000. Se propone según la sede y el tipo; confírmala.' },
         { name: 'proveedor', label: 'Proveedor', value: v.proveedor, required: true, full: true, ...P('proveedor') }, { name: 'ruc', label: 'RUC', value: v.ruc, ...P('ruc') },
         { name: 'suministro', label: 'N° suministro / cuenta', value: v.suministro, required: true, hint: 'Se usa para reconocer automáticamente los recibos.' },
         { name: 'servicio', label: 'Descripción del servicio', value: v.servicio, full: true, ...P('servicio') },
@@ -388,7 +521,7 @@
     };
     const show = (msg = '') => {
       const ov = openModal(`<div class="modal-hd"><h2>${isNew ? 'Registrar orden de servicio' : 'Editar ' + E(o.numero)}</h2><button class="x" data-x>×</button></div>
-        <form class="modal-bd">${isNew ? `<div class="dropzone" id="dz-o" style="padding:16px"><b>📄 Subir PDF de la orden</b> para completar los campos automáticamente</div>` : ''}${msg}<div class="form">${build().map(field).join('')}</div></form>
+        <form class="modal-bd">${isNew ? `<div class="dropzone" id="dz-o" style="padding:16px"><b>Subir PDF de la orden</b> para completar los campos automáticamente</div>` : ''}${msg}<div class="form">${build().map(field).join('')}</div></form>
         <div class="modal-ft"><button class="btn" data-x>Cancelar</button><button class="btn primary" data-ok>Guardar</button></div>`, { wide: true });
       ov.querySelectorAll('[data-x]').forEach((b) => (b.onclick = closeModal));
       const dz = ov.querySelector('#dz-o');
@@ -396,7 +529,7 @@
         const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf'; inp.hidden = true; dz.appendChild(inp);
         dz.onclick = (e) => e.target !== inp && inp.click();
         const take = async (file) => {
-          archivo = file; dz.innerHTML = '⏳ Leyendo…';
+          archivo = file; dz.innerHTML = 'Leyendo…';
           try { parsed = (await S.pdf.leerOrden(file)).campos; show(`<div class="callout ok"><b>Datos leídos de ${E(file.name)}</b>Revisa los campos en verde y completa el N° de suministro.</div>`); }
           catch (e) { show(`<div class="callout high"><b>No se pudo leer el PDF</b>${E(e.message)}. Completa a mano; el PDF se adjuntará.</div>`); }
         };
@@ -412,7 +545,7 @@
           if (S.state.ordenes.some((x) => x.numero === v.numero)) { toast('Ya existe esa orden.'); return; }
           const no = { id: U.uid('o'), estado: 'VIGENTE', adicionales: [], ampliaciones: [], archivo: null, notas: '', ...v };
           if (archivo) no.archivo = await S.store.putFile(archivo);
-          S.state.ordenes.push(no); save(); closeModal(); ui.drawer = { type: 'orden', id: no.id }; toast('Orden registrada.');
+          S.state.ordenes.push(no); save(); closeModal(); if (ui.view === 'carpetas') ui.carpeta = { id: no.id }; else ui.drawer = { type: 'orden', id: no.id }; toast('Orden registrada.');
           if (ordenForm.onCreated) { const cb = ordenForm.onCreated; ordenForm.onCreated = null; cb(no); }
         } else { Object.assign(o, v); L.reevaluarBloqueados(o.id); save(); closeModal(); toast('Orden actualizada.'); }
         render();
@@ -434,15 +567,16 @@
     const rec = L.recomendacion(o);
     const vig = S.state.ordenes.filter((x) => x.estado !== 'CERRADA');
     return `<div class="card" style="margin-bottom:16px"><div class="row">
-      <div class="field" style="min-width:320px"><label>Servicio / orden</label><select data-pred="orden">${vig.map((x) => `<option value="${x.id}" ${x.id === o.id ? 'selected' : ''}>${E(x.numero)} — ${E(short(x.proveedor, 32))} (${E(x.tipo)})</option>`).join('')}</select></div>
+      <div class="field" style="min-width:320px"><label>Servicio / orden</label><select data-pred="orden">${vig.map((x) => `<option value="${x.id}" ${x.id === o.id ? 'selected' : ''}>${E(x.numero)} — ${E(short(x.proveedor, 32))} (${E(x.tipo)}${variante(x) ? ' - ' + variante(x) : ''})</option>`).join('')}</select></div>
       <div class="field"><label>¿Cuántos meses quieres proyectar?</label><select data-pred="h">${[1, 2, 3, 6, 9, 12, 18, 24].map((n) => `<option value="${n}" ${n === h ? 'selected' : ''}>${n} mes${n > 1 ? 'es' : ''}</option>`).join('')}</select></div>
       <div class="field"><label>Margen de seguridad</label><select data-pred="margen">${[0, 5, 10, 15, 20].map((n) => `<option value="${n}" ${n === cfg().margen ? 'selected' : ''}>${n}%</option>`).join('')}</select></div>
-      <div style="flex:1"></div><button class="btn" data-act="export-csv">⬇ Exportar CSV</button></div></div>
-    <div class="grid g4" style="margin-bottom:16px">
+      <div style="flex:1"></div><button class="btn" data-act="export-csv">Exportar CSV</button></div></div>
+    <div class="grid g4 g5" style="margin-bottom:16px">
       <div class="card kpi"><div class="label">Total estimado (${h} m)</div><div class="value">${U.money(tot, 0)}</div><div class="sub">con margen: ${U.money(tot * (1 + cfg().margen / 100), 0)}</div></div>
       <div class="card kpi"><div class="label">Promedio mensual estimado</div><div class="value">${U.money(tot / h, 0)}</div><div class="sub">orden: ${U.money(o.unitario, 0)}/mes</div></div>
       <div class="card kpi"><div class="label">Saldo disponible</div><div class="value">${U.money(L.saldo(o), 0)}</div><div class="sub">${bloq ? `<span style="color:var(--crit)">${U.money(bloq, 0)} en recibos bloqueados → faltan ${U.money(Math.max(0, -sal), 0)}</span>` : `cubre ~${rec.cub.toFixed(1)} mes(es)`}</div></div>
       <div class="card kpi"><div class="label">Precisión histórica</div><div class="value">${fc.mape != null ? '±' + (fc.mape * 100).toFixed(1) + '%' : '—'}</div><div class="sub">${fc.n} mes(es) de historial del suministro</div></div>
+      <div class="card kpi"><div class="label">Mensual para el PBS</div><div class="value">${U.money(tot / h)}</div><div class="sub">con margen ${cfg().margen}%: ${U.money(tot / h * (1 + cfg().margen / 100))}/mes<br><b>Sin IGV (para el PBS): ${U.money(tot / h * (1 + cfg().margen / 100) / 1.18)}/mes</b></div></div>
     </div>
     <div class="card" style="margin-bottom:16px"><h2>Historial y predicción — ${E(o.proveedor)} <span class="muted small">suministro ${E(o.suministro)}</span></h2>
       <div class="legend" style="margin-bottom:6px"><span><i></i>Monto real facturado</span><span><i class="dash"></i>Predicción</span><span><i class="band"></i>Rango probable (80%)</span><span><i class="ref"></i>Monto mensual de la orden</span></div>
@@ -518,7 +652,7 @@
           <tr><td style="font-weight:400">Número de Recibo</td>${ch.map((c) => `<td><span class="rec-link">${E(c.numero)}</span></td>`).join('')}</tr>
           <tr class="tot"><td class="lab">TOTAL</td>${ch.map((c) => `<td>${U.moneyConf(c.monto)}</td>`).join('')}</tr></table>`).join('')}
         <table class="tb-pay h"><tr><td>RECIBO A PAGAR N°</td><td>${d.idx}</td></tr></table>
-        <table class="tb-det"><tr><td>Recibo N°:</td><td>${E(r.numero)}</td></tr><tr><td>Periodo de Facturación:</td><td>${U.perLabel(r.periodo)}</td></tr><tr><td>Estado:</td><td class="pen">PENDIENTE</td></tr><tr><td>MONTO A CANCELAR:</td><td class="amt">${U.num(d.monto)}</td></tr></table>${d.monto !== r.monto ? `<div style="font-size:.85em;margin-top:6px">Pago parcial: el recibo total es de ${U.money(r.monto)} y se cubre con ${E(L.cargos(r).map((c) => `${L.orden(c.ordenId)?.numero} (${U.money(c.monto)})`).join(' y '))}.</div>` : ''}
+        <table class="tb-det"><tr><td>Recibo N°:</td><td>${E(r.numero)}</td></tr><tr><td>Periodo de Facturación:</td><td>${U.perLabel(r.periodo)}</td></tr>${L.cuentaCargo(o).valor ? `<tr><td>Cuenta cargo:</td><td>${E(L.cuentaCargo(o).valor)}</td></tr>` : ''}<tr><td>Estado:</td><td class="pen">PENDIENTE</td></tr><tr><td>MONTO A CANCELAR:</td><td class="amt">${U.num(d.monto)}</td></tr></table>${d.monto !== r.monto ? `<div style="font-size:.85em;margin-top:6px">Pago parcial: el recibo total es de ${U.money(r.monto)} y se cubre con ${E(L.cargos(r).map((c) => `${L.orden(c.ordenId)?.numero} (${U.money(c.monto)})`).join(' y '))}.</div>` : ''}
       </div>
       <div class="c-stamp-row"><span class="c-stamp">CONFORMIDAD DEL SERVICIO</span></div>
       <div class="c-signs">${d.firmantes.map((f) => `<div class="sign"><div class="ln">${E(f.nombre)}</div><div class="c">${E(f.cargo)}</div></div>`).join('')}</div>
@@ -526,7 +660,7 @@
     </div>`;
   }
   function viewConf(r, oid) {
-    const ov = openModal(`<div class="modal-hd"><h2>Conformidad — ${E(L.orden(oid || L.cargos(r)[0].ordenId).numero)} · ${U.perLabel(r.periodo)}</h2><button class="btn primary" data-print>🖨 Imprimir / Guardar PDF</button><button class="x" data-x>×</button></div><div class="modal-bd" style="background:#eef1ef;overflow:auto"><div id="print-area">${confDoc(r, oid)}</div></div>`, { wide: true });
+    const ov = openModal(`<div class="modal-hd"><h2>Conformidad — ${E(L.orden(oid || L.cargos(r)[0].ordenId).numero)} · ${U.perLabel(r.periodo)}</h2><button class="btn primary" data-print>Imprimir / Guardar PDF</button><button class="x" data-x>×</button></div><div class="modal-bd" style="background:#eef1ef;overflow:auto"><div id="print-area">${confDoc(r, oid)}</div></div>`, { wide: true });
     ov.querySelector('[data-x]').onclick = closeModal;
     ov.querySelector('[data-print]').onclick = () => window.print();
   }
@@ -535,7 +669,7 @@
   function viewConfig() {
     const c = cfg();
     const f = (name, label, type, hint, extra = {}) => field({ name, label, type, hint, value: c[name], ...extra });
-    return `<div class="grid g2"><div class="card"><h2>🔔 Alertas</h2><form id="cfg-form" class="form">
+    return `<div class="grid g2"><div class="card"><h2>Alertas</h2><form id="cfg-form" class="form">
       ${f('diasAvisoVencimiento', 'Avisar antes del vencimiento del recibo (días)', 'number', 'Ej.: 5 días antes.')}
       ${f('diasAvisoNuevoRecibo', 'Avisar antes de que salga el nuevo recibo (días)', 'number', 'Según la fecha indicada en el recibo o el día habitual de emisión.')}
       ${f('diasAvisoOrden', 'Avisar antes del término de la orden (días)', 'number', 'Para tramitar a tiempo la ampliación o el PBS.')}
@@ -550,15 +684,15 @@
       ${field({ name: 'fGeN', label: 'Firmante 2 (> 1 UIT) — nombre', value: c.firmantes.gerente.nombre })}${field({ name: 'fGeC', label: 'Firmante 2 — cargo', value: c.firmantes.gerente.cargo })}
       <div class="full row"><button class="btn primary" type="button" data-act="config-save">Guardar configuración</button></div></form></div>
     <div class="stack">
-      <div class="card"><h2>🖥 Notificaciones del escritorio</h2><p class="small muted">Con la página abierta, el sistema revisa las alertas cada 30 minutos y muestra una notificación de Windows para las críticas y altas. Para recibir avisos aunque el sistema esté cerrado, exporta las fechas a tu calendario de Outlook.</p>
-        <div class="row"><button class="btn ${c.notificaciones ? '' : 'primary'}" data-act="notif-toggle">${c.notificaciones ? 'Desactivar notificaciones' : 'Activar notificaciones'}</button><button class="btn" data-act="export-ics">📅 Exportar calendario (.ics)</button></div></div>
-      <div class="card"><h2>☁ Supabase (opcional)</h2><p class="small muted">Para compartir los datos entre usuarios/equipos. 1) Crea un proyecto en Supabase, 2) ejecuta <span class="mono">supabase/schema.sql</span> en el SQL Editor, 3) pega aquí la URL y la clave <i>anon</i>.</p>
+      <div class="card"><h2>Notificaciones del escritorio</h2><p class="small muted">Con la página abierta, el sistema revisa las alertas cada 30 minutos y muestra una notificación de Windows para las críticas y altas. Para recibir avisos aunque el sistema esté cerrado, exporta las fechas a tu calendario de Outlook.</p>
+        <div class="row"><button class="btn ${c.notificaciones ? '' : 'primary'}" data-act="notif-toggle">${c.notificaciones ? 'Desactivar notificaciones' : 'Activar notificaciones'}</button><button class="btn" data-act="export-ics">Exportar calendario (.ics)</button></div></div>
+      <div class="card"><h2>Supabase (opcional)</h2><p class="small muted">Para compartir los datos entre usuarios/equipos. 1) Crea un proyecto en Supabase, 2) ejecuta <span class="mono">supabase/schema.sql</span> en el SQL Editor, 3) pega aquí la URL y la clave <i>anon</i>.</p>
         <div class="form">${field({ name: 'sbUrl', label: 'Project URL', value: c.supabase.url, full: true })}${field({ name: 'sbKey', label: 'Anon key', value: c.supabase.key, full: true })}</div>
         ${S.store.lastError ? `<div class="callout crit" style="margin-top:8px">${E(S.store.lastError)}</div>` : ''}
         <div class="row" style="margin-top:10px">${S.store.mode === 'supabase' ? '<span class="badge b-ok">Conectado</span><button class="btn" data-act="sb-disconnect">Desconectar</button><button class="btn" data-act="sb-push">Subir datos locales</button>' : '<button class="btn primary" data-act="sb-connect">Conectar</button>'}</div></div>
-      <div class="card"><h2>💾 Respaldo de datos</h2><p class="small muted">Los datos se guardan solo en este navegador. Descarga un respaldo con frecuencia; con él puedes recuperar todo o pasarlo a otra computadora. Los PDF adjuntados desde el sistema no se incluyen.</p>
+      <div class="card"><h2>Respaldo de datos</h2><p class="small muted">Los datos se guardan solo en este navegador. Descarga un respaldo con frecuencia; con él puedes recuperar todo o pasarlo a otra computadora. Los PDF adjuntados desde el sistema no se incluyen.</p>
         <div class="row"><button class="btn primary" data-act="backup-export">Descargar respaldo</button><button class="btn" data-act="backup-import">Restaurar respaldo</button>${S.REALES ? '<button class="btn danger" data-act="reales-load">Volver a cargar los datos de la carpeta</button>' : ''}</div></div>
-      <div class="card"><h2>🧪 Datos de demostración</h2><p class="small muted">Restaura las 5 órdenes simuladas (incluida la CJ-0444-2026 con los recibos de Nov-26 y Dic-26) y su historial desde 2024.</p><button class="btn danger" data-act="reset-demo">Restaurar datos simulados</button></div>
+      <div class="card"><h2>Datos de demostración</h2><p class="small muted">Restaura las 5 órdenes simuladas (incluida la CJ-0444-2026 con los recibos de Nov-26 y Dic-26) y su historial desde 2024.</p><button class="btn danger" data-act="reset-demo">Restaurar datos simulados</button></div>
     </div></div>`;
   }
 
@@ -566,18 +700,62 @@
   function notify() {
     if (!cfg().notificaciones || !('Notification' in window) || Notification.permission !== 'granted') return;
     const key = 'sia.notified.' + L.today(); const done = new Set(JSON.parse(localStorage.getItem(key) || '[]'));
-    L.alertas().filter((a) => (a.nivel === 'crit' || a.nivel === 'high') && !done.has(a.key)).slice(0, 4).forEach((a) => { new Notification(a.titulo, { body: a.detalle, tag: a.key }); done.add(a.key); });
+    L.alertas().filter((a) => (a.nivel === 'crit' || a.nivel === 'high' || a.subir) && !done.has(a.key)).slice(0, 4).forEach((a) => { new Notification(a.titulo, { body: a.detalle, tag: a.key }); done.add(a.key); });
     localStorage.setItem(key, JSON.stringify([...done]));
   }
 
   /* ---------- acciones ---------- */
-  function mailFor(r) {
-    const o = { ...L.orden(r.ordenId), numero: L.numerosOrden(r) }; const g = L.requiereGerente(r.monto);
-    let subject, body;
-    if (r.etapa === 'EN_FIRMA') { subject = `Firma de conformidad - Orden ${o.numero} - Recibo ${r.numero}`; body = `Estimado(s):\n\nSe remite para su firma la conformidad del servicio "${o.servicio}" (orden ${o.numero}), recibo ${r.numero} de ${U.perLong(r.periodo)} por ${U.money(r.monto)}, con vencimiento el ${U.fmtDate(r.fechaVencimiento)}.\n${g ? 'Por superar 1 UIT requiere la firma del Ejecutivo de Logística y de la Gerente de Administración.' : 'Requiere la firma del Ejecutivo de Logística.'}\n\nSe adjuntan: recibo, conformidad y orden de servicio.\n\nSaludos,\n${cfg().usuario}`; }
-    else if (r.etapa === 'FIRMADA') { subject = `Orden ${o.numero} - Recibo ${r.numero} - Conformidad firmada`; body = `Estimados de Recepción:\n\nSe remiten los tres documentos para su trámite de pago:\n1. Recibo ${r.numero} (${U.perLong(r.periodo)}) - ${U.money(r.monto)} - vence ${U.fmtDate(r.fechaVencimiento)}\n2. Conformidad del servicio firmada\n3. Orden de servicio ${o.numero}\n\nSaludos,\n${cfg().usuario}`; }
-    else { subject = `Subsanación de observación - Orden ${o.numero} - Recibo ${r.numero}`; body = `Estimados de Recepción:\n\nRespecto a la observación "${r.observacion || ''}", se remite la documentación corregida (recibo, conformidad firmada y orden de servicio).\n\nSaludos,\n${cfg().usuario}`; }
-    location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  /* ---------- Enviar los documentos por correo ---------- */
+  function textoCorreo(r) {
+    const o = { ...L.orden(r.ordenId), numero: L.numerosOrden(r) }; const g = L.requiereGerente(r.monto); const pie = `\n\nSaludos,\n${cfg().usuario}`;
+    if (['CONFORMIDAD', 'EN_FIRMA'].includes(r.etapa)) return { tipo: 'firma', asunto: `Firma de conformidad - Orden ${o.numero} - Recibo ${r.numero}`, cuerpo: `Estimado(s):\n\nSe remite para su firma la conformidad del servicio "${o.servicio}" (orden ${o.numero}), recibo ${r.numero} de ${U.perLong(r.periodo)} por ${U.money(r.monto)}, con vencimiento el ${U.fmtDate(r.fechaVencimiento)}.\n${g ? 'Por superar 1 UIT requiere la firma del Ejecutivo de Logística y de la Gerente de Administración.' : 'Requiere la firma del Ejecutivo de Logística.'}\n\nSe adjuntan: recibo, conformidad y orden de servicio.${pie}` };
+    if (r.etapa === 'OBSERVADO') return { tipo: 'recepcion', asunto: `Subsanación de observación - Orden ${o.numero} - Recibo ${r.numero}`, cuerpo: `Estimados de Recepción:\n\nRespecto a la observación "${r.observacion || ''}", se remite la documentación corregida (recibo, conformidad firmada y orden de servicio).${pie}` };
+    return { tipo: 'recepcion', asunto: `Orden ${o.numero} - Recibo ${r.numero} - ${U.perLong(r.periodo)}`, cuerpo: `Estimados de Recepción:\n\nSe remiten los documentos para su trámite de pago:\n1. Recibo ${r.numero} (${U.perLong(r.periodo)}) - ${U.money(r.monto)} - vence ${U.fmtDate(r.fechaVencimiento)}\n2. Conformidad del servicio\n3. Orden de servicio ${o.numero}${pie}` };
+  }
+  async function enviarCorreo(r) {
+    const docs = [{ t: 'Recibo', a: r.archivo }, { t: 'Conformidad', a: r.conformidadFirmada, falta: tieneConf(r) ? 'Falta el PDF: guárdala como PDF desde "Ver / imprimir" y adjúntala al recibo.' : 'Aún no se ha generado.' },
+      ...L.ordenesDe(r).map((o) => ({ t: 'Orden ' + o.numero, a: o.archivo }))];
+    const tx = textoCorreo(r); const dest = (cfg().correos || {})[tx.tipo] || {}; const urls = [];
+    const ov = openModal(`<div class="modal-hd"><h2>Enviar documentos por correo</h2><button class="x" data-x>×</button></div><div class="modal-bd"><div id="m-docs"><p class="muted">Preparando…</p></div>
+      <form class="form" onsubmit="return false">${field({ name: 'para', label: 'Para', value: dest.para, hint: 'Se recuerda para la próxima vez.' })}${field({ name: 'cc', label: 'CC', value: dest.cc })}
+      ${field({ name: 'asunto', label: 'Asunto', value: tx.asunto, full: true })}<div class="field full"><label>Mensaje</label><textarea name="cuerpo" rows="9">${E(tx.cuerpo)}</textarea></div></form></div>
+      <div class="modal-ft"><button class="btn" data-x>Cancelar</button><button class="btn primary" data-ok disabled>${ic('sobre')} Crear correo con adjuntos</button></div>`);
+    const caja = ov.querySelector('#m-docs'); const ok = ov.querySelector('[data-ok]'); const form = ov.querySelector('form');
+    const cerrar = () => { closeModal(); setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 60000); };
+    ov.querySelectorAll('[data-x]').forEach((b) => (b.onclick = cerrar));
+    const cargar = async () => {
+      caja.innerHTML = '<p class="muted">Leyendo los documentos…</p>';
+      for (const d of docs) { d.blob = null; d.error = ''; if (!d.a) { d.error = d.falta || 'Falta el PDF.'; continue; } try { d.blob = await S.archivos.leer(d.a); } catch (e) { d.error = e.message; } }
+      const hay = docs.some((d) => d.blob); const fuera = docs.some((d) => d.a?.ruta && !d.blob);
+      caja.innerHTML = `<ul class="adj">${docs.map((d, i) => `<li ${d.blob ? `draggable="true" data-i="${i}"` : 'class="falta"'}><input type="checkbox" id="adj${i}" ${d.blob ? 'checked' : 'disabled'}><label for="adj${i}"><b>${E(d.t)}</b><span>${E(d.blob ? d.a.nombre : d.error)}</span></label>${d.blob ? `<span class="muted small">${Math.max(1, Math.round(d.blob.size / 1024))} KB</span>` : ''}</li>`).join('')}</ul>
+        ${hay ? '<p class="small muted" style="margin:8px 0 0">También puedes arrastrar cada documento desde esta lista a un correo abierto en Outlook.</p>' : ''}${fuera ? '<button class="btn sm" data-elegir style="margin-top:8px">Elegir otra carpeta</button>' : ''}`;
+      caja.querySelectorAll('li[draggable]').forEach((li) => {
+        const d = docs[li.dataset.i]; const u = URL.createObjectURL(new Blob([d.blob], { type: 'application/pdf' })); urls.push(u);
+        li.addEventListener('dragstart', (e) => { e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('DownloadURL', `application/pdf:${d.a.nombre.replace(/:/g, '-')}:${u}`); });
+      });
+      const b = caja.querySelector('[data-elegir]'); if (b) b.onclick = elegir;
+      ok.disabled = !hay;
+    };
+    const elegir = async () => { try { await S.archivos.elegir(); await cargar(); } catch (e) { if (e.name !== 'AbortError') toast('No se pudo abrir la carpeta: ' + e.message, 6000); } };
+    ok.onclick = async () => {
+      const v = Object.fromEntries(['para', 'cc', 'asunto', 'cuerpo'].map((k) => [k, form.elements[k].value]));
+      const adjuntos = docs.filter((d, i) => d.blob && caja.querySelector('#adj' + i).checked).map((d) => ({ nombre: d.a.nombre, blob: d.blob }));
+      if (!adjuntos.length) return toast('Marca al menos un documento.');
+      try {
+        const b = await S.eml({ ...v, adjuntos });
+        cfg().correos = { ...(cfg().correos || {}), [tx.tipo]: { para: v.para.trim(), cc: v.cc.trim() } }; save();
+        U.download(`Correo ${r.numero}.eml`, b); cerrar();
+        toast('Correo creado. Ábrelo desde las descargas del navegador: Outlook lo mostrará con los adjuntos, listo para revisar y enviar.', 9000);
+      } catch (e) { toast('No se pudo crear el correo: ' + e.message, 6000); }
+    };
+    if (!docs.some((d) => d.a?.ruta)) return cargar();
+    if (!S.archivos.disponible()) { caja.innerHTML = '<div class="callout high">Este navegador no permite leer tus carpetas. Abre el sistema en Edge o Chrome.</div>'; return; }
+    const est = await S.archivos.estado();
+    if (est === 'lista') return cargar();
+    const permiso = est === 'permiso';
+    caja.innerHTML = `<div class="callout info"><b>${permiso ? 'Autoriza la lectura de tu carpeta' : 'Elige tu carpeta de documentos (solo la primera vez)'}</b>${permiso ? `El navegador pide confirmar el permiso para leer "${E(S.archivos.nombre())}".` : 'Ve a U: → ADMI → GFLO → Administracion y elige la carpeta <b style="display:inline">2026</b>. El sistema solo la lee; no cambia nada.'}<div class="row" style="margin-top:10px"><button class="btn primary sm" data-p>${permiso ? 'Autorizar' : 'Elegir carpeta'}</button>${permiso ? '<button class="btn sm" data-elegir>Elegir otra carpeta</button>' : ''}</div></div>`;
+    caja.querySelector('[data-p]').onclick = permiso ? async () => { if (await S.archivos.autorizar()) cargar(); else toast('Sin ese permiso no se pueden adjuntar los documentos.'); } : elegir;
+    const otra = caja.querySelector('[data-elegir]'); if (otra) otra.onclick = elegir;
   }
   function pickFile(accept = 'application/pdf') { return new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => res(i.files[0] || null); i.click(); }); }
 
@@ -588,7 +766,7 @@
     ] });
     if (!v) return;
     o.adicionales.push(v); const ok = L.reevaluarBloqueados(o.id); save();
-    toast(`Monto adicional registrado. Nuevo saldo: ${U.money(L.saldo(o))}.` + (ok.length ? ` ✔ ${ok.length} conformidad(es) generada(s).` : ''), 5000); render();
+    toast(`Monto adicional registrado. Nuevo saldo: ${U.money(L.saldo(o))}.` + (ok.length ? ` ${ok.length} conformidad(es) generada(s).` : ''), 5000); render();
   }
   async function registrarAmpliacion(o, monto) {
     const v = await ask({ title: `Ampliación — ${o.numero}`, ok: 'Registrar', intro: `<div class="callout info">Vence actualmente el ${U.fmtDate(L.terminoActual(o))}. Registra el documento de ampliación y la nueva fecha de término (y monto si la ampliación lo incluye).</div>`, fields: [
@@ -597,14 +775,14 @@
     ] });
     if (!v) return;
     o.ampliaciones.push(v); const ok = L.reevaluarBloqueados(o.id); save();
-    toast(`Ampliación registrada hasta ${U.fmtDate(v.nuevaFechaTermino)}.` + (ok.length ? ` ✔ ${ok.length} conformidad(es) generada(s).` : ''), 5000); render();
+    toast(`Ampliación registrada hasta ${U.fmtDate(v.nuevaFechaTermino)}.` + (ok.length ? ` ${ok.length} conformidad(es) generada(s).` : ''), 5000); render();
   }
   async function asignarNuevaOrden(r) {
     const o = L.orden(r.ordenId);
     const otras = S.state.ordenes.filter((x) => x.id !== o.id && x.estado !== 'CERRADA');
-    const v = await ask({ title: `Asignar recibo ${r.numero} a otra orden`, ok: 'Asignar', fields: [{ name: 'destino', label: 'Orden destino', type: 'select', full: true, value: otras.find((x) => x.suministro === o.suministro)?.id || '__new', options: [{ value: '__new', label: '➕ Registrar una nueva orden…' }, ...otras.map((x) => ({ value: x.id, label: `${x.numero} — ${short(x.proveedor, 30)} (sum. ${x.suministro})` }))] }] });
+    const v = await ask({ title: `Asignar recibo ${r.numero} a otra orden`, ok: 'Asignar', fields: [{ name: 'destino', label: 'Orden destino', type: 'select', full: true, value: otras.find((x) => x.suministro === o.suministro)?.id || '__new', options: [{ value: '__new', label: 'Registrar una nueva orden…' }, ...otras.map((x) => ({ value: x.id, label: `${x.numero} — ${short(x.proveedor, 30)} (sum. ${x.suministro})` }))] }] });
     if (!v) return;
-    const assign = (dest) => { r.ordenId = dest.id; delete r.cargos; delete r.cargoNota; r.historial.push({ etapa: 'BLOQUEADO', fecha: L.today(), nota: `Recibo reasignado de ${o.numero} a ${dest.numero}`, usuario: cfg().usuario }); const ev = L.evaluar(r); if (ev.ok) L.aplicarEvaluacion(r, `Asignado a la orden ${dest.numero}. Conformidad generada.`); else r.motivos = ev.motivos; save(); ui.drawer = { type: 'recibo', id: r.id }; render(); toast(ev.ok ? '✔ Conformidad generada con la nueva orden.' : 'Asignado, pero sigue requiriendo gestión.'); };
+    const assign = (dest) => { r.ordenId = dest.id; delete r.cargos; delete r.cargoNota; r.historial.push({ etapa: 'BLOQUEADO', fecha: L.today(), nota: `Recibo reasignado de ${o.numero} a ${dest.numero}`, usuario: cfg().usuario }); const ev = L.evaluar(r); if (ev.ok) L.aplicarEvaluacion(r, `Asignado a la orden ${dest.numero}. Conformidad generada.`); else r.motivos = ev.motivos; save(); ui.drawer = { type: 'recibo', id: r.id }; render(); toast(ev.ok ? 'Conformidad generada con la nueva orden.' : 'Asignado, pero sigue requiriendo gestión.'); };
     if (v.destino === '__new') { ordenForm.onCreated = assign; ordenForm(null); } else assign(L.orden(v.destino));
   }
 
@@ -618,11 +796,14 @@
       { name: 'nota', label: 'Motivo', type: 'textarea', full: true }] });
     if (!v) return;
     const ev = L.cubrirConOtra(r, v.destino, v.modo, v.nota);
-    save(); render(); toast(ev.ok ? '✔ Cargo registrado y conformidad generada.' : ev.motivos.map((m) => m.texto).join(' '), 6000);
+    save(); render(); toast(ev.ok ? 'Cargo registrado y conformidad generada.' : ev.motivos.map((m) => m.texto).join(' '), 6000);
   }
 
   const handlers = {
-    nav: (d) => { ui.view = d.view; ui.drawer = null; render(); window.scrollTo(0, 0); },
+    nav: (d) => { ui.view = d.view; ui.drawer = null; ui.carpeta = null; render(); window.scrollTo(0, 0); },
+    carpeta: (d) => { ui.carpeta = d.id ? { id: d.id } : null; render(); window.scrollTo(0, 0); },
+    'carpeta-mes': (d) => { const s = ui.carpeta.abiertos; if (!s.delete(d.per)) s.add(d.per); render(); $(`.month-hd[data-per="${d.per}"]`)?.focus(); },
+    'carpetas-cerradas': () => { ui.verCerradas = !ui.verCerradas; render(); },
     'open-recibo': (d) => { ui.drawer = { type: 'recibo', id: d.id }; renderDrawer(); },
     'open-orden': (d) => { ui.drawer = { type: 'orden', id: d.id }; renderDrawer(); },
     'close-drawer': () => { ui.drawer = null; $('#drawer')?.remove(); },
@@ -651,7 +832,7 @@
     },
     'rec-undo': (d) => { const r = L.recibo(d.id); const err = L.transicion(r, 'deshacer'); if (err) toast(err); else { save(); render(); } },
     'rec-delete': (d) => { if (!confirm('¿Eliminar este recibo? Esta acción no se puede deshacer.')) return; S.store.remove('recibo', d.id); ui.drawer = null; render(); },
-    'rec-mail': (d) => mailFor(L.recibo(d.id)),
+    'rec-mail': (d) => enviarCorreo(L.recibo(d.id)),
     'rec-attach': async (d) => { const f = await pickFile(); if (!f) return; const r = L.recibo(d.id); r.archivo = await S.store.putFile(f); save(); render(); toast('PDF adjuntado.'); },
     'conf-attach': async (d) => { const f = await pickFile(); if (!f) return; const r = L.recibo(d.id); r.conformidadFirmada = await S.store.putFile(f); save(); render(); toast('Conformidad firmada adjuntada.'); },
     'orden-attach': async (d) => { const f = await pickFile(); if (!f) return; const o = L.orden(d.id); o.archivo = await S.store.putFile(f); save(); render(); toast('PDF de la orden adjuntado.'); },

@@ -28,15 +28,16 @@ Para volver a los datos simulados: *Configuración → Restaurar datos simulados
 | **Actualizar etapa**: ponerse al día si el trámite avanzó fuera del sistema | Trámite |
 | **Firmas**: ≤ 1 UIT Ejecutivo de Logística; > 1 UIT también Gerente de Administración (UIT configurable) | Automático |
 | **Seguimiento por etapa**: Conformidad → En firma → Firmada → Recepción (u Observado) → Contabilidad/SIGAF → Tesorería → Pagado. Hasta Recepción se identifica con N° de orden; desde Contabilidad con N° de recibo | Seguimiento (tablero) |
+| Ver todo **como en la carpeta compartida**: orden → mes → recibo, conformidad y orden | Mis carpetas |
 | Aviso de trámites **estancados** y de **observaciones** de Recepción | Panel de alertas |
 | Aviso de **orden por vencer** (ampliación / PBS anual) y de **saldo que no alcanzará** | Panel de alertas |
 | **Predicciones** de 1 a 24 meses (elige el método que mejor acertó en los últimos recibos del suministro), con rango probable, y recomendación: monto para el mes, hasta fin de orden, ampliación o PBS por 12 meses | Predicciones · Orden |
-| Expediente con los **3 documentos** (recibo, conformidad, orden) y correo prellenado para firma/Recepción | Trámite |
+| Expediente con los **3 documentos** (recibo, conformidad, orden) y correo de Outlook ya armado con los PDF adjuntos (el navegador pide permiso para leer la carpeta `2026`) | Trámite · Mis carpetas |
 | Recordatorios en **Outlook** aunque el sistema esté cerrado (.ics) y notificaciones de Windows con la página abierta | Calendario · Configuración |
 
 ## Logo
 
-Se usa `assets/logo.png` si existe; si no, el logo provisional `assets/logo.svg`. Copia el logo oficial como **`assets/logo.png`**.
+El logo oficial está en `assets/logo.png` (respaldo: `assets/logo.svg`).
 
 ## Supabase (opcional, para compartir datos)
 
@@ -52,6 +53,8 @@ Se usa `assets/logo.png` si existe; si no, el logo provisional `assets/logo.svg`
 index.html          Página principal
 css/styles.css      Estilos (incluye el formato de impresión de la conformidad)
 js/util.js          Fechas, montos, utilidades
+js/iconos.js        Iconos
+js/correo.js        Lectura de los PDF de la carpeta y correo con adjuntos (.eml)
 js/logic.js         Reglas: saldo, etapas, firmas, predicción, recomendaciones, alertas, .ics
 js/data.js          Datos simulados
 js/store.js         Guardado local (localStorage + IndexedDB para PDFs) y Supabase

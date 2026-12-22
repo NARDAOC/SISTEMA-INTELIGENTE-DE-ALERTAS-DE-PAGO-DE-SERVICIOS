@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sistema Inteligente de Alertas de Pago de Servicios — PERUPETRO</title>
-  <link rel="icon" href="assets/logo.svg">
+  <link rel="icon" href="assets/icono.svg">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
     <aside class="sidebar">
       <div class="brand">
         <img src="assets/logo.png" onerror="this.onerror=null;this.src='assets/logo.svg'" alt="PERUPETRO">
-        <div class="brand-sub">Alertas de pago<br>de servicios</div>
+        <div class="brand-sub">Alertas de pago de servicios</div>
       </div>
       <nav class="nav" id="nav"></nav>
       <div class="sidebar-foot" id="foot"></div>
@@ -22,19 +22,21 @@
         <h1 id="title">Panel</h1>
         <div id="chips" class="row"></div>
         <div class="spacer"></div>
-        <button class="btn" data-act="export-ics" title="Agregar vencimientos y avisos a Outlook">📅 Calendario</button>
-        <button class="btn primary" data-act="upload">⬆ Subir recibo</button>
+        <button class="btn" data-act="export-ics" title="Agregar vencimientos y avisos a Outlook">Exportar a calendario</button>
+        <button class="btn primary" data-act="upload">Subir recibo</button>
       </header>
       <section class="content" id="content">Cargando…</section>
     </main>
   </div>
   <noscript>Este sistema requiere JavaScript.</noscript>
   <script src="js/util.js"></script>
+  <script src="js/iconos.js"></script>
   <script src="js/logic.js"></script>
   <script src="js/data.js"></script>
   <!-- Datos reales: archivo local, fuera de GitHub. Si no existe, se usan datos simulados. -->
   <script src="documentos/datos-reales.js"></script>
   <script src="js/store.js"></script>
+  <script src="js/correo.js"></script>
   <script src="js/pdfparse.js"></script>
   <script src="js/app.js"></script>
 </body>

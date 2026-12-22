@@ -79,6 +79,8 @@
       const nuevos = new Map(S.REALES.recibos.map((r) => [r.id, r]));
       recibos.forEach((r) => {
         const n = nuevos.get(r.id);
+        // Conformidad enlazada a otro PDF de la carpeta: se actualiza (nunca reemplaza un PDF adjuntado por el usuario).
+        if (n?.conformidadFirmada?.ruta && r.conformidadFirmada?.ruta && n.conformidadFirmada.ruta !== r.conformidadFirmada.ruta) r.conformidadFirmada = structuredClone(n.conformidadFirmada);
         if (!n || n.etapa === r.etapa || !(r.historial || []).every((h) => h.usuario === 'Importación')) return;
         ['etapa', 'historial', 'cargos', 'conformidad', 'porConfirmar', 'pago', 'motivos', 'cargoNota'].forEach((k) => { if (n[k] === undefined) delete r[k]; else r[k] = structuredClone(n[k]); });
         (n.cargos || []).forEach((c) => { if (!ordenes.some((o) => o.id === c.ordenId)) { const o = S.REALES.ordenes.find((x) => x.id === c.ordenId); if (o) ordenes.push(structuredClone(o)); } });
@@ -129,11 +131,14 @@
       if (sb) { const { error } = await sb.storage.from('sia-documentos').upload(key, file, { contentType: file.type || 'application/pdf' }); if (error) S.ui?.toast('PDF guardado localmente; no se subió a Supabase Storage: ' + error.message); }
       return { key, nombre: file.name, tipo: file.type, tam: file.size };
     },
-    async getFileURL(key) {
+    getItem: (k) => idbOp('readonly', (os) => os.get(k)),
+    setItem: (k, v) => idbOp('readwrite', (os) => os.put(v, k)),
+    async getFileBlob(key) {
       let blob = await idbOp('readonly', (os) => os.get(key));
       if (!blob && sb) { const { data } = await sb.storage.from('sia-documentos').download(key); blob = data; }
-      return blob ? URL.createObjectURL(blob) : null;
+      return blob || null;
     },
+    async getFileURL(key) { const blob = await store.getFileBlob(key); return blob ? URL.createObjectURL(blob) : null; },
   };
   S.store = store;
 })(window.SIA);

@@ -95,6 +95,7 @@
     if ((m = TU.match(/ORDEN DE SERVICIO\s*N[O°º]?\.?\s*([A-Z]{1,3}-\d{3,5}-\d{4})/)) || (m = TU.match(/\b([A-Z]{2}-\d{4}-\d{4})\b/))) f.numero = m[1];
     if ((m = TU.match(/(\d{4,6}(?:-\d{4,6})?)\s*PBS\s*:/)) || (m = TU.match(/PBS\s*:?\s*(\d{4,7}(?:-\d{4,7})?)/))) f.pbs = m[1];
     if ((m = TU.match(/RUC\s*:?\s*(\d{11})/))) f.ruc = m[1];
+    if ((m = T.match(/\b(\d{2}\.\d{3}\.\d{6}\.[0-9A-Z]{5})\b/))) f.cuentaCargo = m[1];
     if ((m = t.match(/\n([^\n]+?)\s*Proveedor\s*:\s*\n/i))) f.proveedor = m[1].trim();
     else if ((m = T.match(/Proveedor\s*:\s*(.+?)\s+(?:Proceso|Tel[eé]fono|RUC|Direcci)/i))) f.proveedor = m[1].trim();
     if ((m = T.match(/((?:Servicio|Suministro|Energ[ií]a) [^0-9]{10,160}?)(?:\s+\d{2}\.\d{3}|\s+Unidad|\s+CANT\.|$)/i))) f.servicio = m[1].trim();

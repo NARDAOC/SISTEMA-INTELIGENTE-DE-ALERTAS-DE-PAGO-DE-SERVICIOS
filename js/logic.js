@@ -250,6 +250,16 @@
       let k = 0; while (k < 48 && U.dateInPeriod(U.addMonths(last, k + 1), day) <= term) k++;
       return { meses: k, desde: U.addMonths(last, 1) };
     },
+    /* ---------- Cuenta cargo (combinación contable SIGAF: 01.CC.cuenta.proyecto) ---------- */
+    // Si la orden no la tiene registrada, se sugiere por sede y tipo de servicio (según los Excel de control y el reporte SIGAF).
+    cuentaCargo(o) {
+      if (o.cuentaCargo) return { valor: o.cuentaCargo, sugerida: false };
+      const s = (o.sede || '') + ' ' + (o.servicio || '');
+      const cc = /talara|trujillo|chiclayo/i.test(s) ? '183' : /iquitos/i.test(s) ? '184' : /pucallpa/i.test(s) ? '185' : /sede central|lima|san isidro/i.test(s) ? '151' : '';
+      const cta = { 'Energía eléctrica': '983610', 'Agua y desagüe': '983620' }[o.tipo]; // agua: solo confirmada para Talara (183); en Sede Central aún no se ha visto en SIGAF
+      if (o.tipo === 'Agua y desagüe' && cc !== '183') return { valor: '', sugerida: false };
+      return cc && cta ? { valor: `01.${cc}.${cta}.00000`, sugerida: true } : { valor: '', sugerida: false };
+    },
     recomendacion(o) {
       const c = cfg(); const m = c.margen / 100; const today = L.today();
       const { meses: mr, desde } = L.mesesRestantes(o);
@@ -285,6 +295,20 @@
         monto: U.ceilTo(U.sum(anualPts.map((p) => p.v)) * (1 + m), 100),
         detalle: `Suma de los 12 meses estimados (${U.money(U.sum(anualPts.map((p) => p.v)))}) + ${c.margen}% de margen. Equivale a ~${U.money(U.sum(anualPts.map((p) => p.v)) * (1 + m) / 12)} mensuales. Más trámite, pero cubre todo el año.`,
       };
+      // Presupuesto: lo que cae en el año en curso va con PBS; lo que cae en años siguientes necesita además CDP.
+      const anio = +today.slice(0, 4);
+      const porAnio = (pts, conSaldo) => {
+        let rem = conSaldo ? sal : 0; const res = {};
+        const items = [...(conSaldo && bloq ? [{ y: anio, v: bloq }] : []), ...pts.map((p) => ({ y: +p.periodo.slice(0, 4), v: p.v * (1 + m) }))];
+        for (const it of items) { const usa = Math.min(rem, it.v); rem -= usa; if (it.v - usa > 0) res[it.y] = (res[it.y] || 0) + it.v - usa; }
+        return res;
+      };
+      const tramos = { MES: porAnio(mr > 0 ? [prox] : [], true), RESTO: porAnio(fc.points.slice(0, mr), true), AMPLIACION: porAnio(fc.points.slice(0, mr + c.mesesAmpliacion), true), ANUAL: porAnio(anualPts, false) };
+      Object.entries(opciones).forEach(([k, op]) => {
+        const t = tramos[k] || {}; const fut = Object.keys(t).map(Number).filter((y) => y > anio).sort();
+        op.anios = t; op.cdp = fut.length > 0; op.aniosCdp = fut;
+        op.tramite = !Object.keys(t).length ? '' : !op.cdp ? 'Solo PBS' : (t[anio] ? `PBS + CDP (${fut.join(', ')})` : `PBS con CDP ${fut.join(', ')}`);
+      });
       // Las alertas/recomendaciones se basan en la predicción sin margen; el margen solo se suma al monto a pedir.
       const faltaResto = bloq + needRest - sal; const faltaProx = bloq + (mr > 0 ? prox.v : 0) - sal;
       const recs = [];
@@ -303,7 +327,7 @@
         if (diasTermino <= 90) parts.push(`la orden vence en ${diasTermino} días`);
         resumen = 'Atención: ' + parts.join(', ') + '.';
       }
-      return { fc, sal, bloq, mr, cub, diasTermino, term, opciones, recs: recsOk, needRest, deficitResto, deficitProx, faltaResto, faltaProx, nivel, resumen, desde };
+      return { fc, sal, bloq, mr, cub, diasTermino, term, opciones, anio, recs: recsOk, needRest, deficitResto, deficitProx, faltaResto, faltaProx, nivel, resumen, desde };
     },
 
     /* ---------- Próximo recibo esperado ---------- */
@@ -326,29 +350,29 @@
       st().recibos.filter((r) => r.etapa !== 'PAGADO').forEach((r) => {
         const o = L.orden(r.ordenId); const d = U.diffDays(today, r.fechaVencimiento);
         const where = `${ETAPAS[r.etapa].label} · ${ETAPAS[r.etapa].area}`;
-        if (d < 0) add({ key: `venc-${r.id}`, nivel: 'crit', icon: '⛔', titulo: `Recibo ${r.numero} VENCIDO hace ${-d} día(s)`, detalle: `${o.proveedor} · ${U.money(r.monto)} · etapa actual: ${where}`, fecha: r.fechaVencimiento, recibo: r.id });
-        else if (d <= c.diasAvisoVencimiento) add({ key: `venc-${r.id}`, nivel: d <= 1 ? 'crit' : 'high', icon: '⏰', titulo: d === 0 ? `Recibo ${r.numero} vence HOY` : `Recibo ${r.numero} vence en ${d} día(s)`, detalle: `${o.proveedor} · ${U.money(r.monto)} · vence ${U.fmtDate(r.fechaVencimiento)} · etapa actual: ${where}`, fecha: r.fechaVencimiento, recibo: r.id });
-        if (r.etapa === 'BLOQUEADO') add({ key: `bloq-${r.id}`, nivel: 'crit', icon: '🚫', titulo: `No se puede hacer la conformidad del recibo ${r.numero}`, detalle: (r.motivos || L.evaluar(r).motivos).map((m) => m.texto).join(' ') + ' Gestiona monto adicional (PBS), ampliación o nueva orden.', fecha: r.fechaVencimiento, recibo: r.id });
-        if (r.etapa === 'OBSERVADO') add({ key: `obs-${r.id}`, nivel: 'high', icon: '⚠️', titulo: `Recepción observó el trámite de la orden ${o.numero}`, detalle: r.observacion || '', fecha: r.historial.at(-1).fecha, recibo: r.id });
+        if (d < 0) add({ key: `venc-${r.id}`, nivel: 'crit', icon: 'alerta', titulo: `Recibo ${r.numero} VENCIDO hace ${-d} día(s)`, detalle: `${o.proveedor} · ${U.money(r.monto)} · etapa actual: ${where}`, fecha: r.fechaVencimiento, recibo: r.id });
+        else if (d <= c.diasAvisoVencimiento) add({ key: `venc-${r.id}`, nivel: d <= 1 ? 'crit' : 'high', icon: 'reloj', titulo: d === 0 ? `Recibo ${r.numero} vence HOY` : `Recibo ${r.numero} vence en ${d} día(s)`, detalle: `${o.proveedor} · ${U.money(r.monto)} · vence ${U.fmtDate(r.fechaVencimiento)} · etapa actual: ${where}`, fecha: r.fechaVencimiento, recibo: r.id });
+        if (r.etapa === 'BLOQUEADO') add({ key: `bloq-${r.id}`, nivel: 'crit', icon: 'bloqueo', titulo: `No se puede hacer la conformidad del recibo ${r.numero}`, detalle: (r.motivos || L.evaluar(r).motivos).map((m) => m.texto).join(' ') + ' Gestiona monto adicional (PBS), ampliación o nueva orden.', fecha: r.fechaVencimiento, recibo: r.id });
+        if (r.etapa === 'OBSERVADO') add({ key: `obs-${r.id}`, nivel: 'high', icon: 'alerta', titulo: `Recepción observó el trámite de la orden ${o.numero}`, detalle: r.observacion || '', fecha: r.historial.at(-1).fecha, recibo: r.id });
         const lastH = (r.historial || []).at(-1);
-        if (r.porConfirmar) add({ key: `conf-${r.id}`, nivel: 'med', icon: '❓', titulo: `Confirma la etapa del recibo ${r.numero}`, detalle: `${o.proveedor} · ${U.money(r.monto)}. Se importó como "${ETAPAS[r.etapa].label}"; indica si ya se firmó, se envió o se pagó.`, fecha: r.fechaVencimiento, recibo: r.id });
+        if (r.porConfirmar) add({ key: `conf-${r.id}`, nivel: 'med', icon: 'duda', titulo: `Confirma la etapa del recibo ${r.numero}`, detalle: `${o.proveedor} · ${U.money(r.monto)}. Se importó como "${ETAPAS[r.etapa].label}"; indica si ya se firmó, se envió o se pagó.`, fecha: r.fechaVencimiento, recibo: r.id });
         else if (lastH && !['BLOQUEADO', 'OBSERVADO'].includes(r.etapa)) {
           const dd = U.diffDays(lastH.fecha, today);
-          if (dd > c.diasEstancado) add({ key: `est-${r.id}`, nivel: 'med', icon: '🐢', titulo: `${L.identificador(r).tipo} ${L.identificador(r).valor} lleva ${dd} días en "${ETAPAS[r.etapa].label}"`, detalle: `Área responsable: ${ETAPAS[r.etapa].area}. Haz seguimiento.` + (r.etapa === 'EN_FIRMA' ? (L.requiereGerente(r.monto) ? ' Requiere firma del Ejecutivo y de la Gerente (> 1 UIT).' : ' Requiere firma del Ejecutivo (≤ 1 UIT).') : ''), fecha: lastH.fecha, recibo: r.id });
+          if (dd > c.diasEstancado) add({ key: `est-${r.id}`, nivel: 'med', icon: 'reloj', titulo: `${L.identificador(r).tipo} ${L.identificador(r).valor} lleva ${dd} días en "${ETAPAS[r.etapa].label}"`, detalle: `Área responsable: ${ETAPAS[r.etapa].area}. Haz seguimiento.` + (r.etapa === 'EN_FIRMA' ? (L.requiereGerente(r.monto) ? ' Requiere firma del Ejecutivo y de la Gerente (> 1 UIT).' : ' Requiere firma del Ejecutivo (≤ 1 UIT).') : ''), fecha: lastH.fecha, recibo: r.id });
         }
       });
       st().ordenes.filter((o) => o.estado !== 'CERRADA').forEach((o) => {
         const term = L.terminoActual(o); const d = U.diffDays(today, term);
-        if (d < 0) add({ key: `ovenc-${o.id}`, nivel: 'crit', icon: '📕', titulo: `Orden ${o.numero} VENCIDA desde ${U.fmtDate(term)}`, detalle: `${o.proveedor}. Gestiona la ampliación con documento o elabora una nueva orden.`, fecha: term, orden: o.id });
-        else if (d <= c.diasAvisoOrden) add({ key: `ovenc-${o.id}`, nivel: d <= 30 ? 'crit' : 'high', icon: '📅', titulo: `Orden ${o.numero} vence en ${d} días (${U.fmtDate(term)})`, detalle: `${o.servicio}. Inicia la ampliación con documento o el PBS para una nueva orden por 12 meses.`, fecha: term, orden: o.id });
         const rec = L.recomendacion(o);
-        if (rec.bloq === 0 && rec.mr > 0 && rec.faltaProx > 0) add({ key: `sal-${o.id}`, nivel: 'crit', icon: '💸', titulo: `El saldo de ${o.numero} no cubrirá el próximo recibo`, detalle: `Saldo ${U.money(rec.sal)} vs. recibo estimado ${U.money(rec.fc.points[0].v)} (${U.perLabel(rec.fc.points[0].periodo)}). Prepara el PBS de monto adicional.`, fecha: today, orden: o.id });
-        else if (rec.bloq === 0 && rec.mr > 0 && rec.cub < Math.min(c.mesesCoberturaMin, rec.mr)) add({ key: `sal-${o.id}`, nivel: 'high', icon: '💰', titulo: `Saldo de ${o.numero} alcanza solo para ~${rec.cub.toFixed(1)} mes(es)`, detalle: `Saldo ${U.money(rec.sal)}; quedan ${rec.mr} recibo(s) en la orden. Revisa la recomendación de monto adicional.`, fecha: today, orden: o.id });
+        if (d < 0) add({ key: `ovenc-${o.id}`, nivel: 'crit', icon: 'documento', titulo: `Orden ${o.numero} VENCIDA desde ${U.fmtDate(term)}`, detalle: `${o.proveedor}. Gestiona la ampliación con documento o elabora una nueva orden.${rec.opciones.ANUAL?.cdp ? ` El PBS de la nueva orden va con CDP por los meses de ${rec.opciones.ANUAL.aniosCdp.join(', ')}.` : ''}`, fecha: term, orden: o.id });
+        else if (d <= c.diasAvisoOrden) add({ key: `ovenc-${o.id}`, nivel: d <= 30 ? 'crit' : 'high', icon: 'calendario', titulo: `Orden ${o.numero} vence en ${d} días (${U.fmtDate(term)})`, detalle: `${o.servicio}. Inicia la ampliación con documento o el PBS para una nueva orden por 12 meses.${rec.opciones.ANUAL?.cdp ? ` Como la nueva orden cubre meses de ${rec.opciones.ANUAL.aniosCdp.join(', ')}, el PBS debe ir con CDP.` : ''}`, fecha: term, orden: o.id });
+        if (rec.bloq === 0 && rec.mr > 0 && rec.faltaProx > 0) add({ key: `sal-${o.id}`, nivel: 'crit', icon: 'monto', titulo: `El saldo de ${o.numero} no cubrirá el próximo recibo`, detalle: `Saldo ${U.money(rec.sal)} vs. recibo estimado ${U.money(rec.fc.points[0].v)} (${U.perLabel(rec.fc.points[0].periodo)}). Prepara el PBS de monto adicional.${rec.opciones.MES?.cdp ? ' Ese recibo es del próximo año: el PBS va con CDP.' : ''}`, fecha: today, orden: o.id });
+        else if (rec.bloq === 0 && rec.mr > 0 && rec.cub < Math.min(c.mesesCoberturaMin, rec.mr)) add({ key: `sal-${o.id}`, nivel: 'high', icon: 'monto', titulo: `Saldo de ${o.numero} alcanza solo para ~${rec.cub.toFixed(1)} mes(es)`, detalle: `Saldo ${U.money(rec.sal)}; quedan ${rec.mr} recibo(s) en la orden. Revisa la recomendación de monto adicional.`, fecha: today, orden: o.id });
         const nx = L.proximoRecibo(o);
         if (nx && !nx.fueraDeOrden) {
           const dd = U.diffDays(today, nx.fecha);
-          if (dd <= 0) add({ key: `nuevo-${o.id}-${nx.periodo}`, nivel: dd < -5 ? 'high' : 'med', icon: '📥', titulo: `Ya debería estar disponible el recibo de ${U.perLabel(nx.periodo)} — ${o.proveedor}`, detalle: `Fecha de facturación ${nx.fuente}: ${U.fmtDate(nx.fecha)}${dd < 0 ? ` (hace ${-dd} día(s))` : ' (hoy)'}. Descárgalo del portal y súbelo para generar la conformidad.`, fecha: nx.fecha, orden: o.id, portal: o.portal, subir: true });
-          else if (dd <= c.diasAvisoNuevoRecibo) add({ key: `nuevo-${o.id}-${nx.periodo}`, nivel: 'info', icon: '🗓️', titulo: `El recibo de ${U.perLabel(nx.periodo)} saldrá en ${dd} día(s) — ${o.proveedor}`, detalle: `Fecha ${nx.fuente}: ${U.fmtDate(nx.fecha)}.`, fecha: nx.fecha, orden: o.id, portal: o.portal });
+          if (dd <= 0) add({ key: `nuevo-${o.id}-${nx.periodo}`, nivel: dd < -5 ? 'high' : 'med', icon: 'bandeja', titulo: `Ya debería estar disponible el recibo de ${U.perLabel(nx.periodo)} — ${o.proveedor}`, detalle: `Fecha de facturación ${nx.fuente}: ${U.fmtDate(nx.fecha)}${dd < 0 ? ` (hace ${-dd} día(s))` : ' (hoy)'}. Descárgalo del portal y súbelo para generar la conformidad.`, fecha: nx.fecha, orden: o.id, portal: o.portal, subir: true });
+          else if (dd <= c.diasAvisoNuevoRecibo) add({ key: `nuevo-${o.id}-${nx.periodo}`, nivel: 'info', icon: 'calendario', titulo: `El recibo de ${U.perLabel(nx.periodo)} saldrá en ${dd} día(s) — ${o.proveedor}`, detalle: `Fecha ${nx.fuente}: ${U.fmtDate(nx.fecha)}.`, fecha: nx.fecha, orden: o.id, portal: o.portal });
         }
       });
       const w = { crit: 0, high: 1, med: 2, info: 3 };
