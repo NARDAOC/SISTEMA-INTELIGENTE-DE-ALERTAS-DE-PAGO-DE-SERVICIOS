@@ -570,7 +570,7 @@
       <div class="field" style="min-width:320px"><label>Servicio / orden</label><select data-pred="orden">${vig.map((x) => `<option value="${x.id}" ${x.id === o.id ? 'selected' : ''}>${E(x.numero)} — ${E(short(x.proveedor, 32))} (${E(x.tipo)}${variante(x) ? ' - ' + variante(x) : ''})</option>`).join('')}</select></div>
       <div class="field"><label>¿Cuántos meses quieres proyectar?</label><select data-pred="h">${[1, 2, 3, 6, 9, 12, 18, 24].map((n) => `<option value="${n}" ${n === h ? 'selected' : ''}>${n} mes${n > 1 ? 'es' : ''}</option>`).join('')}</select></div>
       <div class="field"><label>Margen de seguridad</label><select data-pred="margen">${[0, 5, 10, 15, 20].map((n) => `<option value="${n}" ${n === cfg().margen ? 'selected' : ''}>${n}%</option>`).join('')}</select></div>
-      <div style="flex:1"></div><button class="btn" data-act="export-csv">Exportar CSV</button></div></div>
+      <div style="flex:1"></div><button class="btn" data-act="export-csv">Exportar CSV</button><button class="btn primary" data-act="pred-pdf">Descargar sustento (PDF)</button></div></div>
     <div class="grid g4 g5" style="margin-bottom:16px">
       <div class="card kpi"><div class="label">Total estimado (${h} m)</div><div class="value">${U.money(tot, 0)}</div><div class="sub">con margen: ${U.money(tot * (1 + cfg().margen / 100), 0)}</div></div>
       <div class="card kpi"><div class="label">Promedio mensual estimado</div><div class="value">${U.money(tot / h, 0)}</div><div class="sub">orden: ${U.money(o.unitario, 0)}/mes</div></div>
@@ -628,6 +628,103 @@
       });
       r.addEventListener('mouseleave', () => { tip.hidden = true; xh.setAttribute('visibility', 'hidden'); });
     });
+  }
+
+  /* ---------- Sustento de la predicción (hoja para PBS / CDP) ---------- */
+  // Documento independiente que se abre en otra pestaña para imprimir o "Guardar como PDF".
+  function sustentoHtml(o, h) {
+    const mg = cfg().margen; const f = 1 + mg / 100; const anio = +L.today().slice(0, 4);
+    const serie = L.serie(o.suministro); const fc = L.forecast(serie, h, o.unitario);
+    const tot = U.sum(fc.points.map((p) => p.v)); const totM = tot * f; const men = totM / h; const menSin = men / 1.18;
+    const hist = serie.slice(-12); const cta = L.cuentaCargo(o);
+    const porAnio = {}; fc.points.forEach((p) => { const y = +p.periodo.slice(0, 4); porAnio[y] = (porAnio[y] || 0) + p.v * f; });
+    const cdp = Object.keys(porAnio).some((y) => +y > anio);
+    // Gráfico: se reutiliza el que ya está en pantalla, sin las zonas interactivas.
+    const cl = $('#chart svg')?.cloneNode(true); if (cl) { cl.querySelectorAll('rect[data-i], #xh').forEach((n) => n.remove()); }
+    const grafico = cl ? cl.outerHTML : '<p>(Abre la pantalla Predicciones para incluir el gráfico.)</p>';
+    const logo = new URL('assets/logo.png', location.href).href;
+    const metodo = {
+      'Promedio de los últimos 3 recibos': 'toma el promedio de los tres últimos recibos.',
+      'Nivel del último recibo': 'toma el monto del último recibo como nivel actual del consumo.',
+      'Tendencia amortiguada': 'sigue la tendencia de los últimos recibos (si vienen subiendo o bajando), suavizada para que no crezca sin límite.',
+      'Tendencia amortiguada + estacionalidad mensual': 'sigue la tendencia de los últimos recibos y le suma el comportamiento típico de cada mes del año (por ejemplo, más consumo en verano por el aire acondicionado).',
+    };
+    const clave = Object.keys(metodo).sort((a, b) => b.length - a.length).find((k) => fc.method.startsWith(k));
+    const fila = (p) => { const y = +p.periodo.slice(0, 4); return `<tr><td>${U.perLong(p.periodo)}</td><td class="n">${U.money(p.v)}</td><td class="n">${U.money(p.lo)}</td><td class="n">${U.money(p.hi)}</td><td class="n"><b>${U.money(p.v * f)}</b></td><td>${y > anio ? 'CDP ' + y : 'PBS ' + y}</td></tr>`; };
+    return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Sustento ${E(o.numero)} - ${h} meses - margen ${mg}%</title><style>
+      @page { size: A4 portrait; margin: 14mm; }
+      * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { font-family: Arial, Helvetica, sans-serif; font-size: 11.5px; color: #1d2520; margin: 0; background: #eef1ef; }
+      .hoja { width: 190mm; margin: 16px auto; background: #fff; padding: 14mm; }
+      .barra { text-align: center; padding: 12px; background: #2c432d; } .barra button { font: 600 14px Arial; padding: 8px 18px; border: 0; border-radius: 6px; background: #fff; color: #2c432d; cursor: pointer; } .barra span { color: #dfe8e0; margin-left: 12px; font-size: 12px; }
+      .hd { display: flex; align-items: center; gap: 16px; border-bottom: 3px solid #2c432d; padding-bottom: 10px; margin-bottom: 12px; } .hd img { height: 46px; }
+      .hd h1 { font-size: 17px; margin: 0; } .hd .s { color: #56625b; margin-top: 3px; }
+      h2 { font-size: 13px; background: #2c432d; color: #fff; padding: 5px 8px; margin: 16px 0 8px; break-after: avoid; }
+      table { width: 100%; border-collapse: collapse; } td, th { border: 1px solid #c9d2cc; padding: 4px 6px; text-align: left; } th { background: #e4ebe5; font-weight: 700; }
+      .n { text-align: right; white-space: nowrap; } tfoot td { font-weight: 700; background: #f1f4f2; }
+      .kv td:first-child { width: 34%; background: #f4f6f5; font-weight: 700; }
+      .res { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .res > div { border: 1px solid #c9d2cc; padding: 8px; } .res .l { color: #56625b; font-size: 10.5px; } .res .v { font-size: 16px; font-weight: 700; margin-top: 2px; }
+      .res .pbs { background: #e8f1e9; border-color: #2c432d; }
+      ol { margin: 4px 0; padding-left: 18px; } li { margin-bottom: 4px; }
+      .chart svg { width: 100%; height: auto; } .chart .gridline { stroke: #e1e6e2; } .chart .axis-label { fill: #56625b; font-size: 11px; }
+      .ley span { margin-right: 14px; font-size: 10.5px; color: #56625b; } .ley i { display: inline-block; width: 18px; border-top: 2px solid #24598c; vertical-align: middle; margin-right: 4px; } .ley i.d { border-top-style: dashed; } .ley i.b { border: 0; height: 8px; background: rgba(37,125,224,.18); } .ley i.r { border-top: 2px dotted #8a968f; }
+      .firma { display: flex; justify-content: space-around; margin-top: 46px; } .firma div { width: 38%; text-align: center; border-top: 1px solid #000; padding-top: 5px; }
+      .pie { margin-top: 16px; font-size: 9.5px; color: #6b766f; }
+      .nb { break-inside: avoid; }
+      @media print { body { background: #fff; } .barra { display: none; } .hoja { width: auto; margin: 0; padding: 0; } }
+    </style></head><body style="--series-1:#24598c;--text:#1d2520">
+    <div class="barra"><button onclick="print()">Imprimir / Guardar como PDF</button><span>En "Destino" elige "Guardar como PDF".</span></div>
+    <div class="hoja">
+      <div class="hd"><img src="${logo}" alt="PERUPETRO" onerror="this.style.display='none'"><div><h1>Sustento de la estimación del gasto del servicio</h1><div class="s">Para el requerimiento (PBS${cdp ? ' y CDP' : ''}) de ${E(o.proveedor)} · elaborado el ${U.fmtDate(L.today())}</div></div></div>
+
+      <h2>1. Datos del servicio</h2>
+      <table class="kv">
+        <tr><td>Orden de servicio vigente</td><td>${E(o.numero)}${o.pbs ? ' · PBS ' + E(o.pbs) : ''} · vigencia ${U.fmtDate(o.inicio)} al ${U.fmtDate(L.terminoActual(o))}</td></tr>
+        <tr><td>Proveedor</td><td>${E(o.proveedor)}${o.ruc ? ' · RUC ' + E(o.ruc) : ''}</td></tr>
+        <tr><td>Servicio</td><td>${E(o.servicio)}</td></tr>
+        <tr><td>Sede / suministro</td><td>${E(o.sede || '—')} · suministro ${E(o.suministro)}</td></tr>
+        <tr><td>Cuenta cargo</td><td>${cta.valor ? E(cta.valor) + (cta.sugerida ? ' (por confirmar en SIGAF)' : '') : '—'}</td></tr>
+        <tr><td>Periodo estimado</td><td>${U.perLong(fc.points[0].periodo)} a ${U.perLong(fc.points[fc.points.length - 1].periodo)} (${h} meses)</td></tr>
+        <tr><td>Margen de seguridad</td><td>${mg}%</td></tr>
+      </table>
+
+      <h2>2. Monto a solicitar</h2>
+      <div class="res">
+        <div class="pbs"><div class="l">Monto mensual SIN IGV (para el PBS)</div><div class="v">${U.money(menSin)}</div></div>
+        <div><div class="l">Monto mensual con IGV</div><div class="v">${U.money(men)}</div></div>
+        <div><div class="l">Total ${h} meses con IGV (incluye ${mg}% de margen)</div><div class="v">${U.money(totM)}</div></div>
+      </div>
+      <table style="margin-top:8px"><thead><tr><th>Año presupuestal</th><th>Meses</th><th class="n">Monto con IGV</th><th class="n">Monto sin IGV</th><th>Documento</th></tr></thead><tbody>
+        ${Object.keys(porAnio).sort().map((y) => `<tr><td>${y}</td><td>${fc.points.filter((p) => p.periodo.startsWith(y)).length}</td><td class="n">${U.money(porAnio[y])}</td><td class="n">${U.money(porAnio[y] / 1.18)}</td><td>${+y > anio ? 'CDP (año siguiente)' : 'PBS (año en curso)'}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Total</td><td>${h}</td><td class="n">${U.money(totM)}</td><td class="n">${U.money(totM / 1.18)}</td><td></td></tr></tfoot></table>
+
+      <div class="nb"><h2>3. Gráfico: historial y predicción</h2>
+      <div class="ley"><span><i></i>Monto real facturado</span><span><i class="d"></i>Predicción</span><span><i class="b"></i>Rango probable (80%)</span><span><i class="r"></i>Monto mensual de la orden</span></div>
+      <div class="chart">${grafico}</div></div>
+
+      <div class="nb"><h2>4. Cómo se calculó</h2>
+      <ol>
+        <li><b>Datos usados:</b> ${fc.n} recibo(s) reales del suministro ${E(o.suministro)}${serie.length ? `, de ${U.perLong(serie[0].periodo)} a ${U.perLong(serie[serie.length - 1].periodo)}` : ''}, sumados por mes.</li>
+        <li><b>Método:</b> ${fc.n < 6 ? E(fc.method) + '.' : `se probaron varios métodos (promedio de los últimos recibos, último recibo, tendencia y, con 24 meses o más, estacionalidad) contra los meses ya facturados, y se eligió el más acertado: <b>${E(fc.method)}</b>. En la práctica, ${clave ? metodo[clave] : 'usa la serie histórica.'}`}</li>
+        <li><b>Precisión:</b> ${fc.mape != null ? `en los meses de prueba, la estimación se desvió en promedio <b>±${(fc.mape * 100).toFixed(1)}%</b> del monto real.` : 'sin historial suficiente para medirla.'} El rango probable cubre el 80% de los casos esperados.</li>
+        <li><b>Margen de seguridad:</b> al total estimado (${U.money(tot)}) se le suma ${mg}% para cubrir variaciones de consumo o tarifa: ${U.money(tot)} × ${f.toFixed(2)} = <b>${U.money(totM)}</b>.</li>
+        <li><b>Monto mensual:</b> ${U.money(totM)} ÷ ${h} meses = ${U.money(men)} con IGV. Sin IGV (÷ 1.18) = <b>${U.money(menSin)}</b>, que es el que se registra en el PBS.</li>
+        <li><b>Presupuesto:</b> los meses del año ${anio} se atienden con el PBS${cdp ? `; los de ${Object.keys(porAnio).filter((y) => +y > anio).join(' y ')} requieren además CDP, porque el requerimiento pasa al año siguiente` : ''}.</li>
+      </ol></div>
+
+      <h2>5. Recibos reales recientes</h2>
+      <table><thead><tr><th>Mes</th><th class="n">Monto facturado</th><th class="n">Variación vs. mes anterior</th></tr></thead><tbody>
+        ${hist.map((x, i) => { const prev = i ? hist[i - 1].monto : serie[serie.length - hist.length - 1]?.monto; return `<tr><td>${U.perLong(x.periodo)}</td><td class="n">${U.money(x.monto)}</td><td class="n">${prev ? ((x.monto / prev - 1) * 100).toFixed(1) + '%' : '—'}</td></tr>`; }).join('') || '<tr><td colspan="3">Sin recibos registrados.</td></tr>'}
+      </tbody>${hist.length ? `<tfoot><tr><td>Promedio (${hist.length} meses)</td><td class="n">${U.money(U.mean(hist.map((x) => x.monto)))}</td><td></td></tr></tfoot>` : ''}</table>
+
+      <h2>6. Predicción mes a mes</h2>
+      <table><thead><tr><th>Mes</th><th class="n">Estimado</th><th class="n">Mínimo probable</th><th class="n">Máximo probable</th><th class="n">Con margen ${mg}%</th><th>Va en</th></tr></thead><tbody>
+        ${fc.points.map(fila).join('')}
+      </tbody><tfoot><tr><td>Total</td><td class="n">${U.money(tot)}</td><td class="n">${U.money(U.sum(fc.points.map((p) => p.lo)))}</td><td class="n">${U.money(U.sum(fc.points.map((p) => p.hi)))}</td><td class="n">${U.money(totM)}</td><td></td></tr></tfoot></table>
+
+      <div class="firma nb"><div>Elaborado por<br><b>${E(cfg().usuario || '')}</b></div><div>Visto bueno</div></div>
+      <div class="pie">Montos en soles. Los recibos de servicios públicos incluyen IGV (18%). Documento generado por el Sistema de alertas de pago de servicios a partir de los recibos registrados; la predicción es una estimación y puede variar con el consumo real y las tarifas.</div>
+    </div></body></html>`;
   }
 
   /* ---------- Conformidades ---------- */
@@ -860,6 +957,11 @@
       const o = predOrden(); const fc = L.forecast(L.serie(o.suministro), ui.pred.h, o.unitario);
       const csv = ['Periodo;Estimado;Minimo;Maximo'].concat(fc.points.map((p) => `${U.perLabel(p.periodo)};${p.v.toFixed(2)};${p.lo.toFixed(2)};${p.hi.toFixed(2)}`)).join('\n');
       U.download(`prediccion_${o.numero}_${ui.pred.h}m.csv`, '\ufeff' + csv, 'text/csv');
+    },
+    'pred-pdf': () => {
+      const w = window.open('', '_blank');
+      if (!w) return toast('El navegador bloqueó la ventana. Permite ventanas emergentes para este archivo e inténtalo otra vez.', 6000);
+      w.document.open(); w.document.write(sustentoHtml(predOrden(), ui.pred.h)); w.document.close();
     },
     'config-save': () => {
       const f = $('#cfg-form').elements; const c = cfg();
